@@ -199,8 +199,11 @@ app.post("/api/login", async (req, res) => {
   }
 });
 
-// ✅ Products
-app.get("/api/products", cacheMiddleware(300), async (_req, res) => {
+// ✅ Products - No stale caching so admin edits reflect immediately
+app.get("/api/products", async (_req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
   try {
     const products = await Product.find().sort({ createdAt: -1 });
     res.json(products);

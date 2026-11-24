@@ -268,46 +268,14 @@ app.post("/api/login", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Products
+// ✅ Products - Direct fresh retrieval with full garment fields
 app.get("/api/products", async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
-    const skip = (page - 1) * limit;
-    const cacheKey = getCacheKey('products-page', page, 'limit', limit);
-    
-    const cachedItem = cache.get(cacheKey);
-    if (cachedItem && Date.now() <= cachedItem.expiry) {
-      const clientEtag = req.headers['if-none-match'];
-      if (clientEtag === cachedItem.etag) {
-        return res.status(304).end();
-      }
-      res.setHeader('ETag', cachedItem.etag);
-      return res.json(cachedItem.data);
-    }
-    
-    // Parallel execution for faster response
-    const [products, total] = await Promise.all([
-      Product.find()
-        .select('_id name category price discountPrice img inStock ratings reviews')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .hint({ createdAt: -1 })
-        .lean(),
-      Product.countDocuments()
-    ]);
-    
-    // Optimize image URLs for faster loading
-    const optimizedProducts = products.map(p => ({
-      ...p,
-      img: optimizeImageUrl(p.img)
-    }));
-    
-    const response = { products: optimizedProducts, total, page, pages: Math.ceil(total / limit) };
-    const etag = setCache(cacheKey, response);
-    res.setHeader('ETag', etag);
-    res.json(response);
+    const products = await Product.find().sort({ createdAt: -1 }).lean();
+    res.json(products);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
