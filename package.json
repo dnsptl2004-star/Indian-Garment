@@ -3,6 +3,7 @@
     "private": true,
     "scripts": {
         "dev": "concurrently \"npm run dev --prefix client\" \"npm run dev --prefix server\"",
+        "build": "node --check index.js",
         "start": "node index.js"
     },
     "devDependencies": {
