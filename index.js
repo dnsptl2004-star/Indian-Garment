@@ -221,6 +221,23 @@ const adminOnly = (req, res, next) => {
 };
 
 
+// ✅ Root, health & favicon handlers
+app.get("/", (req, res) => {
+  res.status(200).json({
+    status: "ok",
+    service: "Indian Garment API",
+    message: "Backend is running",
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
+app.get("/favicon.ico", (req, res) => {
+  res.status(204).end();
+});
+
 // ✅ Auth
 app.post("/api/register", async (req, res) => {
   try {
