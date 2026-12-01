@@ -4,6 +4,8 @@ import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import path from "path";
+import crypto from "crypto";
+import zlib from "zlib";
 import { fileURLToPath } from "url";
 import compression from "compression";
 
@@ -18,25 +20,31 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(compression({ level: 6, threshold: 1024 }));
+app.set("trust proxy", 1);
+app.use(compression({ level: 6, threshold: 512 }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
-// HTTP caching headers middleware
+// Default security & caching headers middleware
 app.use((req, res, next) => {
-  res.setHeader('Cache-Control', 'public, max-age=300'); // 5 minutes
-  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader("X-Content-Type-Options", "nosniff");
   next();
 });
 
-// Simple in-memory cache with TTL
-const cache = new Map();
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
-
-// Query memoization cache for single document lookups
-const queryMemo = new Map();
+const USER_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 const MEMO_TTL = 2 * 60 * 1000; // 2 minutes
+
+// Pre-serialized + pre-compressed RAM response cache
+const responseCache = new Map();
+// Decoded binary cache for base64 product images so catalog JSON stays ~4KB instead of ~1.3MB
+const imageCache = new Map();
+// Raw lean products array populated at startup & refreshed on invalidation
+let rawProductsCache = null;
+
+// Query memoization cache for single document lookups (e.g. login)
+const queryMemo = new Map();
 
 const getMemo = (key) => {
   const item = queryMemo.get(key);
@@ -52,121 +60,146 @@ const setMemo = (key, data) => {
   queryMemo.set(key, { data, expiry: Date.now() + MEMO_TTL });
 };
 
-// Cache key generator (faster than template strings)
-const getCacheKey = (prefix, ...parts) => {
-  return prefix + parts.join('-');
+const clearMemo = (prefix) => {
+  for (const key of queryMemo.keys()) {
+    if (key.startsWith(prefix)) queryMemo.delete(key);
+  }
 };
 
-const getCache = (key) => {
-  const item = cache.get(key);
-  if (!item) return null;
-  if (Date.now() > item.expiry) {
-    cache.delete(key);
+const getRequestBaseUrl = (req) => {
+  const proto = req.headers["x-forwarded-proto"]?.split(",")[0]?.trim() || req.protocol || "https";
+  const host = req.get("host");
+  return host ? `${proto}://${host}` : "";
+};
+
+const cacheProductImage = (productId, imgString, updatedAt) => {
+  if (typeof imgString !== "string" || !imgString.startsWith("data:image/")) return null;
+  const match = imgString.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  const buffer = Buffer.from(match[2], "base64");
+  const version = updatedAt ? new Date(updatedAt).getTime() : 1;
+  const etag = `"${crypto.createHash("sha1").update(buffer).digest("hex")}"`;
+  const entry = { buffer, mimeType: match[1], etag, version };
+  imageCache.set(String(productId), entry);
+  return entry;
+};
+
+const formatProductForResponse = (p, baseUrl) => {
+  const id = String(p._id);
+  const version = p.updatedAt ? new Date(p.updatedAt).getTime() : 1;
+  let img = p.img;
+
+  if (!img) {
+    img = "https://via.placeholder.com/400x500?text=No+Image";
+  } else if (typeof img === "string" && img.startsWith("data:image/")) {
+    if (!imageCache.has(id) || imageCache.get(id).version !== version) {
+      cacheProductImage(id, img, p.updatedAt);
+    }
+    img = baseUrl ? `${baseUrl}/api/products/${id}/image?v=${version}` : `/api/products/${id}/image?v=${version}`;
+  } else if (typeof img === "string" && img.startsWith("http://")) {
+    img = img.replace("http://", "https://");
+  }
+
+  return { ...p, img };
+};
+
+const setCachedResponse = (key, data, ttlMs = CACHE_TTL) => {
+  const jsonBuffer = Buffer.from(JSON.stringify(data));
+  const gzipBuffer = zlib.gzipSync(jsonBuffer, { level: 6 });
+  const etag = `"${crypto.createHash("sha1").update(jsonBuffer).digest("hex")}"`;
+  const entry = { jsonBuffer, gzipBuffer, etag, expiry: Date.now() + ttlMs };
+  responseCache.set(key, entry);
+  return entry;
+};
+
+const getCachedResponse = (key) => {
+  const entry = responseCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiry) {
+    responseCache.delete(key);
     return null;
   }
-  return item.data;
+  return entry;
 };
 
-const setCache = (key, data) => {
-  const etag = Buffer.from(JSON.stringify(data)).toString('base64');
-  cache.set(key, { data, expiry: Date.now() + CACHE_TTL, etag });
-  return etag;
+const sendCachedEntry = (req, res, entry, { noStore = false } = {}) => {
+  if (noStore) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+  }
+  res.setHeader("ETag", entry.etag);
+  res.setHeader("Vary", "Accept-Encoding");
+
+  if (!noStore && req.headers["if-none-match"] === entry.etag) {
+    return res.status(304).end();
+  }
+
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  const acceptEncoding = req.headers["accept-encoding"] || "";
+  if (acceptEncoding.includes("gzip")) {
+    res.setHeader("Content-Encoding", "gzip");
+    res.setHeader("Content-Length", entry.gzipBuffer.length);
+    return res.send(entry.gzipBuffer);
+  }
+  res.setHeader("Content-Length", entry.jsonBuffer.length);
+  return res.send(entry.jsonBuffer);
 };
 
-// Fast JSON response helper
-const sendJSON = (res, data, etag) => {
-  if (etag) res.setHeader('ETag', etag);
-  res.setHeader('Content-Type', 'application/json');
-  res.send(JSON.stringify(data));
-};
-
-// Fast image URL optimizer
-const optimizeImageUrl = (img) => {
-  if (!img) return 'https://via.placeholder.com/400x500?text=No+Image';
-  if (img.startsWith('http://')) return img.replace('http://', 'https://');
-  return img;
-};
-
-const clearCache = (pattern) => {
-  for (const key of cache.keys()) {
-    if (key.includes(pattern)) cache.delete(key);
+const invalidateCache = (pattern) => {
+  for (const key of responseCache.keys()) {
+    if (key.includes(pattern)) responseCache.delete(key);
   }
 };
 
-// Cache pre-warming on server startup
+const loadRawProducts = async () => {
+  const products = await Product.find().sort({ createdAt: -1 }).lean();
+  rawProductsCache = { data: products, expiry: Date.now() + CACHE_TTL };
+  for (const p of products) {
+    cacheProductImage(p._id, p.img, p.updatedAt);
+  }
+  return products;
+};
+
+const getRawProducts = async () => {
+  if (rawProductsCache && Date.now() < rawProductsCache.expiry) {
+    return rawProductsCache.data;
+  }
+  return loadRawProducts();
+};
+
+const computeAdminSummary = async () => {
+  const [users, productsCount, orders, revenueAgg] = await Promise.all([
+    User.countDocuments(),
+    Product.countDocuments(),
+    Order.countDocuments(),
+    Order.aggregate([
+      { $match: { orderStatus: "delivered" } },
+      { $group: { _id: null, total: { $sum: "$totalAmount" } } },
+    ]),
+  ]);
+  return { users, products: productsCount, orders, revenue: revenueAgg[0]?.total || 0 };
+};
+
+// Cache pre-warming on server startup so even the first request is served from RAM
 const warmCache = async () => {
   try {
-    console.log('🔥 Warming up cache...');
-    
-    // Pre-warm first page of products
-    const products = await Product.find()
-      .select('_id name category price discountPrice img inStock ratings reviews')
-      .sort({ createdAt: -1 })
-      .limit(20)
-      .lean();
-    
-    const optimizedProducts = products.map(p => ({
-      ...p,
-      img: p.img ? p.img.replace('http://', 'https://') : 'https://via.placeholder.com/400x500?text=No+Image'
-    }));
-    
-    const total = await Product.countDocuments();
-    setCache('products-page-1-limit-20', { products: optimizedProducts, total, page: 1, pages: Math.ceil(total / 20) });
-    
-    // Pre-warm admin summary
-    const [users, productsCount, orders] = await Promise.all([
-      User.countDocuments(), 
-      Product.countDocuments(), 
-      Order.countDocuments()
-    ]);
-    const revenue = await Order.aggregate([
-      { $match: { orderStatus: "delivered" } },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
-    ]);
-    setCache('admin-summary', { users, products: productsCount, orders, revenue: revenue[0]?.total || 0 });
-    
-    console.log('✅ Cache warmed successfully');
+    console.log("🔥 Warming up cache...");
+    const [, summary] = await Promise.all([loadRawProducts(), computeAdminSummary()]);
+    setCachedResponse("admin-summary", summary);
+    console.log("✅ Cache warmed successfully");
   } catch (err) {
-    console.error('❌ Cache warming failed:', err.message);
+    console.error("❌ Cache warming failed:", err.message);
   }
 };
 
-// Background cache refresh strategy
-const startBackgroundRefresh = () => {
-  setInterval(async () => {
-    try {
-      // Refresh first page of products
-      const products = await Product.find()
-        .select('_id name category price discountPrice img inStock ratings reviews')
-        .sort({ createdAt: -1 })
-        .limit(20)
-        .lean();
-      
-      const optimizedProducts = products.map(p => ({
-        ...p,
-        img: p.img ? p.img.replace('http://', 'https://') : 'https://via.placeholder.com/400x500?text=No+Image'
-      }));
-      
-      const total = await Product.countDocuments();
-      setCache('products-page-1-limit-20', { products: optimizedProducts, total, page: 1, pages: Math.ceil(total / 20) });
-      
-      // Refresh admin summary
-      const [users, productsCount, orders] = await Promise.all([
-        User.countDocuments(), 
-        Product.countDocuments(), 
-        Order.countDocuments()
-      ]);
-      const revenue = await Order.aggregate([
-        { $match: { orderStatus: "delivered" } },
-        { $group: { _id: null, total: { $sum: "$totalAmount" } } }
-      ]);
-      setCache('admin-summary', { users, products: productsCount, orders, revenue: revenue[0]?.total || 0 });
-      
-      console.log('🔄 Background cache refreshed');
-    } catch (err) {
-      console.error('❌ Background refresh failed:', err.message);
+// Lightweight MongoDB keep-alive ping every 2 minutes to avoid idle socket drops without wasting bandwidth
+const startDbKeepAlive = () => {
+  setInterval(() => {
+    if (mongoose.connection.readyState === 1) {
+      mongoose.connection.db.admin().ping().catch(() => {});
     }
-  }, 5 * 60 * 1000); // Refresh every 5 minutes
+  }, 120000);
 };
 
 // Vercel-recommended CORS setup - MANUAL IMPLEMENTATION
@@ -234,6 +267,13 @@ app.get("/health", (req, res) => {
   res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
+app.get("/warmup", async (req, res) => {
+  try {
+    await Promise.all([getRawProducts(), computeAdminSummary()]);
+  } catch {}
+  res.status(200).json({ status: "warmed", timestamp: new Date().toISOString() });
+});
+
 app.get("/favicon.ico", (req, res) => {
   res.status(204).end();
 });
@@ -244,135 +284,193 @@ app.post("/api/register", async (req, res) => {
     const { name, username, email, password } = req.body;
     const finalName = name || username;
     if (!finalName || !email || !password) return res.status(400).json({ error: "All fields required" });
+    const normalizedEmail = email.trim().toLowerCase();
     const [existingUser, hashed] = await Promise.all([
-      User.findOne({ email }),
-      bcrypt.hash(password, 8)
+      User.findOne({ email: normalizedEmail }).select("_id").lean(),
+      bcrypt.hash(password, 8),
     ]);
     if (existingUser) return res.status(409).json({ error: "Email already exists" });
 
-    const user = await User.create({ name: finalName, email, password: hashed, role: "user" });
+    const user = await User.create({ name: finalName, email: normalizedEmail, password: hashed, role: "user" });
+    invalidateCache("admin-users");
+    invalidateCache("admin-summary");
     res.json({ message: "Registered", token: makeToken(user), user: { _id: user._id, name: user.name, email: user.email, role: user.role } });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post("/api/login", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = (req.body.email || "").trim().toLowerCase();
+    const { password } = req.body;
     const memoKey = `user-${email}`;
     let user = getMemo(memoKey);
-    
+
     if (!user) {
-      user = await User.findOne({ email });
+      user = await User.findOne({ email }).select("_id name email password role").lean();
       if (user) setMemo(memoKey, user);
     }
-    
+
     if (!user || !(await bcrypt.compare(password, user.password)))
       return res.status(401).json({ error: "Invalid credentials" });
     res.json({ message: "Login successful", token: makeToken(user), user: { _id: user._id, name: user.name, email: user.email, role: user.role } });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Products - Direct fresh retrieval with full garment fields
-app.get("/api/products", async (req, res) => {
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.set('Pragma', 'no-cache');
-  res.set('Expires', '0');
+// ✅ Fast cached binary image endpoint (avoids shipping ~1.3MB base64 blobs inside JSON)
+app.get("/api/products/:id/image", async (req, res) => {
   try {
-    const products = await Product.find().sort({ createdAt: -1 }).lean();
-    res.json(products);
+    const id = req.params.id;
+    let entry = imageCache.get(id);
+
+    if (!entry) {
+      const product = await Product.findById(id).select("img updatedAt").lean();
+      if (!product || !product.img) return res.status(404).end();
+      if (!product.img.startsWith("data:image/")) {
+        return res.redirect(302, product.img.replace(/^http:\/\//, "https://"));
+      }
+      entry = cacheProductImage(id, product.img, product.updatedAt);
+      if (!entry) return res.status(404).end();
+    }
+
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("ETag", entry.etag);
+
+    if (req.headers["if-none-match"] === entry.etag) {
+      return res.status(304).end();
+    }
+
+    res.setHeader("Content-Type", entry.mimeType);
+    res.setHeader("Content-Length", entry.buffer.length);
+    return res.send(entry.buffer);
+  } catch (err) {
+    return res.status(404).end();
+  }
+});
+
+// ✅ Products - Served from pre-compressed RAM cache with instant write invalidation
+app.get("/api/products", async (req, res) => {
+  try {
+    const baseUrl = getRequestBaseUrl(req);
+    const cacheKey = `products:${baseUrl}`;
+    let entry = getCachedResponse(cacheKey);
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const rawProducts = await getRawProducts();
+    const formatted = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
+    entry = setCachedResponse(cacheKey, formatted);
+    return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // ✅ Product Search
 app.get("/api/products/search", async (req, res) => {
   try {
-    const q = req.query.q || '';
+    const q = (req.query.q || "").trim();
     if (!q) return res.json({ products: [], total: 0 });
-    
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+
+    const baseUrl = getRequestBaseUrl(req);
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 20;
     const skip = (page - 1) * limit;
-    const cacheKey = getCacheKey('products-search', q, 'page', page, 'limit', limit);
-    
-    const cached = getCache(cacheKey);
-    if (cached) return res.json(cached);
-    
+    const cacheKey = `products-search:${baseUrl}:${q.toLowerCase()}:${page}:${limit}`;
+
+    const cached = getCachedResponse(cacheKey);
+    if (cached) return sendCachedEntry(req, res, cached);
+
     const searchQuery = {
       $or: [
-        { name: { $regex: q, $options: 'i' } },
-        { category: { $regex: q, $options: 'i' } },
-        { brand: { $regex: q, $options: 'i' } }
-      ]
+        { name: { $regex: q, $options: "i" } },
+        { category: { $regex: q, $options: "i" } },
+        { brand: { $regex: q, $options: "i" } },
+      ],
     };
-    
-    // Parallel execution for search
+
     const [products, total] = await Promise.all([
       Product.find(searchQuery)
-        .select('_id name category price discountPrice img inStock ratings reviews')
+        .select("_id name category price discountPrice img inStock ratings reviews updatedAt")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
-      Product.countDocuments(searchQuery)
+      Product.countDocuments(searchQuery),
     ]);
-    
-    const optimizedProducts = products.map(p => ({
-      ...p,
-      img: optimizeImageUrl(p.img)
-    }));
-    
-    const response = { products: optimizedProducts, total, page, pages: Math.ceil(total / limit) };
-    setCache(cacheKey, response);
-    res.json(response);
+
+    const response = {
+      products: products.map((p) => formatProductForResponse(p, baseUrl)),
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+    };
+    const entry = setCachedResponse(cacheKey, response);
+    return sendCachedEntry(req, res, entry);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.get("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 50;
+    const baseUrl = getRequestBaseUrl(req);
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 50;
     const skip = (page - 1) * limit;
-    const cacheKey = `admin-products-page-${page}-limit-${limit}`;
-    
-    const cached = getCache(cacheKey);
-    if (cached) return res.json(cached);
-    
-    const products = await Product.find()
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-    
-    const total = await Product.countDocuments();
-    const response = { products, total, page, pages: Math.ceil(total / limit) };
-    setCache(cacheKey, response);
-    res.json(response);
+    const cacheKey = `admin-products:${baseUrl}:${page}:${limit}`;
+
+    let entry = getCachedResponse(cacheKey);
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const allProducts = await getRawProducts();
+    const total = allProducts.length;
+    const paged = allProducts.slice(skip, skip + limit).map((p) => formatProductForResponse(p, baseUrl));
+    entry = setCachedResponse(cacheKey, {
+      products: paged,
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+    });
+    return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
     const product = await Product.create(req.body);
-    clearCache('products');
-    clearCache('admin-products');
-    res.status(201).json(product);
+    rawProductsCache = null;
+    cacheProductImage(product._id, product.img, product.updatedAt);
+    invalidateCache("products");
+    invalidateCache("admin-products");
+    invalidateCache("admin-summary");
+    res.status(201).json(formatProductForResponse(product.toObject(), getRequestBaseUrl(req)));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
-    const product = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true });
-    clearCache('products');
-    clearCache('admin-products');
-    res.json(product);
+    const updateData = { ...req.body };
+    if (typeof updateData.img === "string" && updateData.img.includes(`/api/products/${req.params.id}/image`)) {
+      delete updateData.img;
+    }
+    const product = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true }).lean();
+    if (!product) return res.status(404).json({ error: "Product not found" });
+
+    rawProductsCache = null;
+    imageCache.delete(String(req.params.id));
+    cacheProductImage(product._id, product.img, product.updatedAt);
+    invalidateCache("products");
+    invalidateCache("admin-products");
+    invalidateCache("admin-summary");
+    res.json(formatProductForResponse(product, getRequestBaseUrl(req)));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
     await Product.findByIdAndDelete(req.params.id);
-    clearCache('products');
-    clearCache('admin-products');
+    rawProductsCache = null;
+    imageCache.delete(String(req.params.id));
+    invalidateCache("products");
+    invalidateCache("admin-products");
+    invalidateCache("admin-summary");
     res.json({ message: "Product deleted" });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -380,14 +478,22 @@ app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
 // ✅ Addresses
 app.get("/api/checkout/addresses/:email", async (req, res) => {
   try {
+    const email = (req.params.email || "").trim().toLowerCase();
+    const cacheKey = `addresses:${email}`;
+    let entry = getCachedResponse(cacheKey);
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
     const data = await Address.find({ userEmail: req.params.email }).sort({ createdAt: -1 }).lean();
-    res.json(data);
+    entry = setCachedResponse(cacheKey, data, USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post("/api/checkout/addresses", async (req, res) => {
   try {
     const address = await Address.create(req.body);
+    if (req.body.userEmail) invalidateCache(`addresses:${req.body.userEmail.trim().toLowerCase()}`);
+    invalidateCache("admin-addresses");
     res.json(address);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -397,8 +503,13 @@ app.get("/api/checkout/orders/:email", async (req, res) => {
   try {
     const email = req.params.email || req.query.email;
     if (!email) return res.status(400).json({ error: "Email required" });
+    const cacheKey = `orders:${email.trim().toLowerCase()}`;
+    let entry = getCachedResponse(cacheKey);
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
     const orders = await Order.find({ "user.email": email }).sort({ createdAt: -1 }).lean();
-    res.json(orders);
+    entry = setCachedResponse(cacheKey, orders, USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -407,22 +518,24 @@ app.post("/api/checkout/create-order", async (req, res) => {
   try {
     const { user, items = [], shippingAddress, paymentMethod } = req.body;
     if (!items.length) return res.status(400).json({ error: "Cart is empty" });
-    const processedItems = items.map(item => ({
+    const processedItems = items.map((item) => ({
       ...item,
-      size: Array.isArray(item.size) ? (item.size[0] || "Standard") : (item.size || "Standard")
+      size: Array.isArray(item.size) ? (item.size[0] || "Standard") : (item.size || "Standard"),
     }));
 
     const totalAmount = processedItems.reduce((sum, i) => sum + Number(i.price || 0), 0);
-    const order = await Order.create({ 
-      user, 
-      items: processedItems, 
-      shippingAddress, 
-      totalAmount, 
-      paymentMethod, 
-      paymentStatus: "pending", 
-      orderStatus: "pending" 
+    const order = await Order.create({
+      user,
+      items: processedItems,
+      shippingAddress,
+      totalAmount,
+      paymentMethod,
+      paymentStatus: "pending",
+      orderStatus: "pending",
     });
-    clearCache('admin-summary');
+    if (user?.email) invalidateCache(`orders:${user.email.trim().toLowerCase()}`);
+    invalidateCache("admin-orders");
+    invalidateCache("admin-summary");
     const upiUrl = paymentMethod === "upi"
       ? `upi://pay?pa=indiangarment@upi&pn=IndianGarment&am=${totalAmount}&cu=INR`
       : null;
@@ -440,6 +553,9 @@ app.post("/api/checkout/confirm-upi", async (req, res) => {
     order.paymentReference = paymentReference;
     order.orderStatus = "confirmed";
     await order.save();
+    if (order.user?.email) invalidateCache(`orders:${order.user.email.trim().toLowerCase()}`);
+    invalidateCache("admin-orders");
+    invalidateCache("admin-summary");
     res.json({ message: "Payment confirmed" });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -454,43 +570,67 @@ app.delete("/api/checkout/orders/:id", async (req, res) => {
     order.orderStatus = "cancelled";
     order.paymentStatus = "cancelled";
     await order.save();
+    if (order.user?.email) invalidateCache(`orders:${order.user.email.trim().toLowerCase()}`);
+    invalidateCache("admin-orders");
+    invalidateCache("admin-summary");
     res.json({ message: "Order cancelled successfully" });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Admin routes - inline
+// ✅ Admin routes - cached with instant invalidation
 app.get("/api/admin/summary", protect, adminOnly, async (req, res) => {
   try {
-    const cached = getCache('admin-summary');
-    if (cached) return res.json(cached);
-    
-    const [users, products, orders] = await Promise.all([
-      User.countDocuments(), Product.countDocuments(), Order.countDocuments()
-    ]);
-    const revenue = await Order.aggregate([
-      { $match: { orderStatus: "delivered" } },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
-    ]);
-    const summary = { users, products, orders, revenue: revenue[0]?.total || 0 };
-    setCache('admin-summary', summary);
-    res.json(summary);
+    let entry = getCachedResponse("admin-summary");
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const summary = await computeAdminSummary();
+    entry = setCachedResponse("admin-summary", summary);
+    return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.get("/api/admin/users", protect, adminOnly, async (req, res) => {
-  try { res.json(await User.find().select("-password").sort({ createdAt: -1 }).lean()); }
-  catch (err) { res.status(500).json({ error: err.message }); }
+  try {
+    let entry = getCachedResponse("admin-users");
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const users = await User.find().select("-password").sort({ createdAt: -1 }).lean();
+    entry = setCachedResponse("admin-users", users, USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.patch("/api/admin/users/:id/role", protect, adminOnly, async (req, res) => {
+  try {
+    const { role } = req.body;
+    if (!["user", "admin"].includes(role)) return res.status(400).json({ error: "Invalid role" });
+    const user = await User.findByIdAndUpdate(req.params.id, { $set: { role } }, { new: true }).select("-password").lean();
+    if (!user) return res.status(404).json({ error: "User not found" });
+    clearMemo(`user-${user.email}`);
+    invalidateCache("admin-users");
+    res.json(user);
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.get("/api/admin/orders", protect, adminOnly, async (req, res) => {
-  try { res.json(await Order.find().sort({ createdAt: -1 }).lean()); }
-  catch (err) { res.status(500).json({ error: err.message }); }
+  try {
+    let entry = getCachedResponse("admin-orders");
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const orders = await Order.find().sort({ createdAt: -1 }).lean();
+    entry = setCachedResponse("admin-orders", orders, USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.get("/api/admin/addresses", protect, adminOnly, async (req, res) => {
   try {
+    let entry = getCachedResponse("admin-addresses");
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
     const addresses = await Address.find().sort({ createdAt: -1 }).lean();
-    res.json(addresses || []);
+    entry = setCachedResponse("admin-addresses", addresses || [], USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -500,9 +640,11 @@ app.patch("/api/admin/orders/:id/status", protect, adminOnly, async (req, res) =
     const update = {};
     if (paymentStatus !== undefined) update.paymentStatus = paymentStatus;
     if (orderStatus !== undefined) update.orderStatus = orderStatus;
-    const order = await Order.findByIdAndUpdate(req.params.id, { $set: update }, { new: true });
+    const order = await Order.findByIdAndUpdate(req.params.id, { $set: update }, { new: true }).lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
-    clearCache('admin-summary');
+    if (order.user?.email) invalidateCache(`orders:${order.user.email.trim().toLowerCase()}`);
+    invalidateCache("admin-orders");
+    invalidateCache("admin-summary");
     res.json(order);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -510,34 +652,33 @@ app.patch("/api/admin/orders/:id/status", protect, adminOnly, async (req, res) =
 // ✅ 404 catch-all
 app.use((req, res) => {
   console.log(`❌ 404: ${req.method} ${req.originalUrl}`);
-  res.status(404).json({ 
-    error: "Route not found", 
+  res.status(404).json({
+    error: "Route not found",
     method: req.method,
     path: req.path,
-    fullUrl: req.originalUrl 
+    fullUrl: req.originalUrl,
   });
 });
 
 const PORT = process.env.PORT || 5000;
 
 mongoose.connect(process.env.MONGO_URI, {
-  maxPoolSize: 50,
-  minPoolSize: 5,
+  maxPoolSize: 20,
+  minPoolSize: 2,
   socketTimeoutMS: 45000,
   serverSelectionTimeoutMS: 5000,
   connectTimeoutMS: 10000,
   retryWrites: true,
-  w: 'majority'
+  w: "majority",
 })
   .then(async () => {
     console.log("✅ MongoDB connected with optimized pool");
     await warmCache();
-    startBackgroundRefresh();
-    
+    startDbKeepAlive();
+
     const server = app.listen(PORT, () => console.log(`🚀 Indian Garment server on port ${PORT}`));
-    
-    // Enable keep-alive for faster connections
+
     server.keepAliveTimeout = 65000;
     server.headersTimeout = 66000;
   })
-  .catch(err => { console.error("❌ DB connection failed:", err.message); process.exit(1); });
+  .catch((err) => { console.error("❌ DB connection failed:", err.message); process.exit(1); });
