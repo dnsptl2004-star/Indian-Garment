@@ -1,6 +1,5 @@
 import express from "express";
 import mongoose from "mongoose";
-import cors from "cors";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -174,12 +173,13 @@ const startBackgroundRefresh = () => {
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   const allowed = [
-    "https://client-ruddy-rho.vercel.app", 
+    "https://client-ruddy-rho.vercel.app",
     "https://indiangarment.vercel.app",
-    "http://localhost:3000", 
-    "http://localhost:5173"
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "capacitor://localhost"
   ];
-  
+
   if (allowed.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   } else {
@@ -195,22 +195,9 @@ app.use((req, res, next) => {
   if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
-  
+
   next();
 });
-
-// Apply to options explicitly
-app.options("*", cors());
-
-// ✅ CAPACITOR SPECIFIC ORIGIN FIX
-app.use((req, res, next) => {
-  if (req.headers.origin === "capacitor://localhost") {
-    res.setHeader("Access-Control-Allow-Origin", "capacitor://localhost");
-  }
-  next();
-});
-
-app.options("*", cors());
 
 const JWT_SECRET = process.env.JWT_SECRET || "secret123";
 
