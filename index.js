@@ -87,9 +87,12 @@ const cacheProductImage = (productId, imgString, updatedAt) => {
 const formatProductForResponse = (p, baseUrl) => {
   const id = String(p._id);
   const version = p.updatedAt ? new Date(p.updatedAt).getTime() : 1;
-  let img = p.img;
+  const { isDataImg, ...rest } = p;
+  let img = rest.img;
 
-  if (!img) {
+  if (isDataImg) {
+    img = baseUrl ? `${baseUrl}/api/products/${id}/image?v=${version}` : `/api/products/${id}/image?v=${version}`;
+  } else if (!img) {
     img = "https://via.placeholder.com/400x500?text=No+Image";
   } else if (typeof img === "string" && img.startsWith("data:image/")) {
     if (!imageCache.has(id) || imageCache.get(id).version !== version) {
@@ -100,7 +103,7 @@ const formatProductForResponse = (p, baseUrl) => {
     img = img.replace("http://", "https://");
   }
 
-  return { ...p, img };
+  return { ...rest, img };
 };
 
 const setCachedResponse = (key, data, ttlMs = CACHE_TTL) => {
@@ -147,18 +150,65 @@ const sendCachedEntry = (req, res, entry, { noStore = false } = {}) => {
 };
 
 const invalidateCache = (pattern) => {
+  const clearBootstrap = pattern.startsWith("admin-");
   for (const key of responseCache.keys()) {
-    if (key.includes(pattern)) responseCache.delete(key);
+    if (key.includes(pattern) || (clearBootstrap && key.startsWith("admin-bootstrap"))) {
+      responseCache.delete(key);
+    }
   }
 };
 
+const inFlight = new Map();
+
+const withInFlight = async (key, fn) => {
+  if (inFlight.has(key)) return inFlight.get(key);
+  const promise = Promise.resolve().then(fn).finally(() => inFlight.delete(key));
+  inFlight.set(key, promise);
+  return promise;
+};
+
 const loadRawProducts = async () => {
-  const products = await Product.find().sort({ createdAt: -1 }).lean();
-  rawProductsCache = { data: products, expiry: Date.now() + CACHE_TTL };
-  for (const p of products) {
-    cacheProductImage(p._id, p.img, p.updatedAt);
-  }
-  return products;
+  return withInFlight("loadRawProducts", async () => {
+    // Project out heavy base64 data:image blobs inside MongoDB so only ~5KB transfers over the network
+    const products = await Product.aggregate([
+      { $sort: { createdAt: -1 } },
+      {
+        $project: {
+          name: 1,
+          category: 1,
+          price: 1,
+          discountPrice: 1,
+          sku: 1,
+          description: 1,
+          size: 1,
+          edition: 1,
+          brand: 1,
+          fabric: 1,
+          platform: 1,
+          color: 1,
+          occasion: 1,
+          genre: 1,
+          inStock: 1,
+          ratings: 1,
+          reviews: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          isDataImg: {
+            $eq: [{ $substrBytes: [{ $ifNull: ["$img", ""] }, 0, 11] }, "data:image/"],
+          },
+          img: {
+            $cond: [
+              { $eq: [{ $substrBytes: [{ $ifNull: ["$img", ""] }, 0, 11] }, "data:image/"] },
+              "",
+              { $ifNull: ["$img", ""] },
+            ],
+          },
+        },
+      },
+    ]);
+    rawProductsCache = { data: products, expiry: Date.now() + CACHE_TTL };
+    return products;
+  });
 };
 
 const getRawProducts = async () => {
@@ -168,26 +218,41 @@ const getRawProducts = async () => {
   return loadRawProducts();
 };
 
-const computeAdminSummary = async () => {
-  const [users, productsCount, orders, revenueAgg] = await Promise.all([
-    User.countDocuments(),
-    Product.countDocuments(),
-    Order.countDocuments(),
-    Order.aggregate([
-      { $match: { orderStatus: "delivered" } },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } },
-    ]),
-  ]);
-  return { users, products: productsCount, orders, revenue: revenueAgg[0]?.total || 0 };
+const warmImageCacheAsync = async () => {
+  try {
+    const docs = await Product.find({ img: /^data:image\// }).select("_id img updatedAt").lean();
+    for (const doc of docs) {
+      cacheProductImage(doc._id, doc.img, doc.updatedAt);
+    }
+    console.log(`🖼️ Image binary cache warmed (${docs.length} images)`);
+  } catch (err) {
+    console.error("Image warm error:", err.message);
+  }
 };
 
-// Cache pre-warming on server startup so even the first request is served from RAM
+const computeAdminSummary = async () => {
+  return withInFlight("admin-summary", async () => {
+    const [users, productsCount, orders, revenueAgg] = await Promise.all([
+      User.estimatedDocumentCount(),
+      Product.estimatedDocumentCount(),
+      Order.estimatedDocumentCount(),
+      Order.aggregate([
+        { $match: { orderStatus: "delivered" } },
+        { $group: { _id: null, total: { $sum: "$totalAmount" } } },
+      ]),
+    ]);
+    return { users, products: productsCount, orders, revenue: revenueAgg[0]?.total || 0 };
+  });
+};
+
+// Non-blocking startup warm-up: fast 5KB metadata first, then background image binary hydration
 const warmCache = async () => {
   try {
     console.log("🔥 Warming up cache...");
     const [, summary] = await Promise.all([loadRawProducts(), computeAdminSummary()]);
     setCachedResponse("admin-summary", summary);
-    console.log("✅ Cache warmed successfully");
+    console.log("✅ Metadata cache warmed successfully");
+    warmImageCacheAsync();
   } catch (err) {
     console.error("❌ Cache warming failed:", err.message);
   }
@@ -254,6 +319,41 @@ const adminOnly = (req, res, next) => {
 };
 
 
+const PORT = process.env.PORT || 5000;
+
+let dbConnectPromise = null;
+const ensureDbConnected = async () => {
+  if (mongoose.connection.readyState === 1) return;
+  if (!dbConnectPromise) {
+    dbConnectPromise = mongoose.connect(process.env.MONGO_URI, {
+      maxPoolSize: 15,
+      minPoolSize: 1,
+      socketTimeoutMS: 45000,
+      serverSelectionTimeoutMS: 5000,
+      connectTimeoutMS: 10000,
+      retryWrites: true,
+      w: "majority",
+    }).then(async (conn) => {
+      console.log("✅ MongoDB connected with optimized pool");
+      warmCache();
+      startDbKeepAlive();
+      return conn;
+    }).catch((err) => {
+      dbConnectPromise = null;
+      throw err;
+    });
+  }
+  await dbConnectPromise;
+};
+
+app.use("/api", async (req, res, next) => {
+  try {
+    await ensureDbConnected();
+    next();
+  } catch (err) {
+    res.status(503).json({ error: "Database connecting, please retry shortly" });
+  }
+});
 // ✅ Root, health & favicon handlers
 app.get("/", (req, res) => {
   res.status(200).json({
@@ -577,6 +677,26 @@ app.delete("/api/checkout/orders/:id", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ✅ Admin bootstrap - single round-trip loads summary, products, users, and orders together
+app.get("/api/admin/bootstrap", protect, adminOnly, async (req, res) => {
+  try {
+    const baseUrl = getRequestBaseUrl(req);
+    const cacheKey = `admin-bootstrap:${baseUrl}`;
+    let entry = getCachedResponse(cacheKey);
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const [summary, rawProducts, users, orders] = await Promise.all([
+      computeAdminSummary(),
+      getRawProducts(),
+      User.find().select("-password").sort({ createdAt: -1 }).lean(),
+      Order.find().sort({ createdAt: -1 }).lean(),
+    ]);
+    const formattedProducts = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
+    entry = setCachedResponse(cacheKey, { summary, products: formattedProducts, users, orders }, USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // ✅ Admin routes - cached with instant invalidation
 app.get("/api/admin/summary", protect, adminOnly, async (req, res) => {
   try {
@@ -660,25 +780,11 @@ app.use((req, res) => {
   });
 });
 
-const PORT = process.env.PORT || 5000;
+// Start HTTP server immediately so health checks never block on MongoDB cold handshake
+const server = app.listen(PORT, () => console.log(`🚀 Indian Garment server on port ${PORT}`));
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 
-mongoose.connect(process.env.MONGO_URI, {
-  maxPoolSize: 20,
-  minPoolSize: 2,
-  socketTimeoutMS: 45000,
-  serverSelectionTimeoutMS: 5000,
-  connectTimeoutMS: 10000,
-  retryWrites: true,
-  w: "majority",
-})
-  .then(async () => {
-    console.log("✅ MongoDB connected with optimized pool");
-    await warmCache();
-    startDbKeepAlive();
-
-    const server = app.listen(PORT, () => console.log(`🚀 Indian Garment server on port ${PORT}`));
-
-    server.keepAliveTimeout = 65000;
-    server.headersTimeout = 66000;
-  })
-  .catch((err) => { console.error("❌ DB connection failed:", err.message); process.exit(1); });
+ensureDbConnected().catch((err) => {
+  console.error("❌ DB connection failed:", err.message);
+});

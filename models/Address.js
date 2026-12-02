@@ -16,6 +16,8 @@ const addressSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+addressSchema.index({ userEmail: 1, createdAt: -1 });
+
 export default mongoose.models.Address || mongoose.model("Address", addressSchema);
 
 
