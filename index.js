@@ -9,6 +9,14 @@ import zlib from "zlib";
 import { fileURLToPath } from "url";
 import compression from "compression";
 
+let sharpLib = null;
+try {
+  const mod = await import("sharp");
+  sharpLib = mod.default || mod;
+} catch {
+  sharpLib = null;
+}
+
 import User from "./models/User.js";
 import Product from "./models/Product.js";
 import Address from "./models/Address.js";
@@ -72,14 +80,29 @@ const getRequestBaseUrl = (req) => {
   return host ? `${proto}://${host}` : "";
 };
 
-const cacheProductImage = (productId, imgString, updatedAt) => {
+const cacheProductImage = async (productId, imgString, updatedAt) => {
   if (typeof imgString !== "string" || !imgString.startsWith("data:image/")) return null;
   const match = imgString.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) return null;
-  const buffer = Buffer.from(match[2], "base64");
+
+  let buffer = Buffer.from(match[2], "base64");
+  let mimeType = match[1];
+
+  // Compress oversized PNGs/images (> 75 KB) into fast ~45 KB WebP buffers in RAM
+  if (sharpLib && (mimeType === "image/png" || buffer.length > 75 * 1024)) {
+    try {
+      buffer = await sharpLib(buffer)
+        .rotate()
+        .resize({ width: 850, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer();
+      mimeType = "image/webp";
+    } catch {}
+  }
+
   const version = updatedAt ? new Date(updatedAt).getTime() : 1;
   const etag = `"${crypto.createHash("sha1").update(buffer).digest("hex")}"`;
-  const entry = { buffer, mimeType: match[1], etag, version };
+  const entry = { buffer, mimeType, etag, version };
   imageCache.set(String(productId), entry);
   return entry;
 };
@@ -90,15 +113,10 @@ const formatProductForResponse = (p, baseUrl) => {
   const { isDataImg, ...rest } = p;
   let img = rest.img;
 
-  if (isDataImg) {
+  if (isDataImg || (typeof img === "string" && img.startsWith("data:image/"))) {
     img = baseUrl ? `${baseUrl}/api/products/${id}/image?v=${version}` : `/api/products/${id}/image?v=${version}`;
   } else if (!img) {
     img = "https://via.placeholder.com/400x500?text=No+Image";
-  } else if (typeof img === "string" && img.startsWith("data:image/")) {
-    if (!imageCache.has(id) || imageCache.get(id).version !== version) {
-      cacheProductImage(id, img, p.updatedAt);
-    }
-    img = baseUrl ? `${baseUrl}/api/products/${id}/image?v=${version}` : `/api/products/${id}/image?v=${version}`;
   } else if (typeof img === "string" && img.startsWith("http://")) {
     img = img.replace("http://", "https://");
   }
@@ -222,7 +240,7 @@ const warmImageCacheAsync = async () => {
   try {
     const docs = await Product.find({ img: /^data:image\// }).select("_id img updatedAt").lean();
     for (const doc of docs) {
-      cacheProductImage(doc._id, doc.img, doc.updatedAt);
+      await cacheProductImage(doc._id, doc.img, doc.updatedAt);
     }
     console.log(`🖼️ Image binary cache warmed (${docs.length} images)`);
   } catch (err) {
@@ -416,20 +434,26 @@ app.post("/api/login", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Fast cached binary image endpoint (avoids shipping ~1.3MB base64 blobs inside JSON)
+// ✅ Fast cached binary image endpoint (avoids shipping multi-MB base64/PNG blobs)
 app.get("/api/products/:id/image", async (req, res) => {
   try {
     const id = req.params.id;
     let entry = imageCache.get(id);
 
     if (!entry) {
-      const product = await Product.findById(id).select("img updatedAt").lean();
-      if (!product || !product.img) return res.status(404).end();
-      if (!product.img.startsWith("data:image/")) {
-        return res.redirect(302, product.img.replace(/^http:\/\//, "https://"));
-      }
-      entry = cacheProductImage(id, product.img, product.updatedAt);
-      if (!entry) return res.status(404).end();
+      const result = await withInFlight(`img:${id}`, async () => {
+        if (imageCache.has(id)) return { entry: imageCache.get(id) };
+        const product = await Product.findById(id).select("img updatedAt").lean();
+        if (!product || !product.img) return null;
+        if (!product.img.startsWith("data:image/")) {
+          return { redirect: product.img.replace(/^http:\/\//, "https://") };
+        }
+        const cached = await cacheProductImage(id, product.img, product.updatedAt);
+        return cached ? { entry: cached } : null;
+      });
+      if (!result) return res.status(404).end();
+      if (result.redirect) return res.redirect(302, result.redirect);
+      entry = result.entry;
     }
 
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -536,7 +560,7 @@ app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
     const product = await Product.create(req.body);
     rawProductsCache = null;
-    cacheProductImage(product._id, product.img, product.updatedAt);
+    await cacheProductImage(product._id, product.img, product.updatedAt);
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
@@ -555,7 +579,7 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
 
     rawProductsCache = null;
     imageCache.delete(String(req.params.id));
-    cacheProductImage(product._id, product.img, product.updatedAt);
+    await cacheProductImage(product._id, product.img, product.updatedAt);
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
