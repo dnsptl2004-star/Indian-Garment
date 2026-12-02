@@ -82,7 +82,7 @@ const getRequestBaseUrl = (req) => {
 
 const cacheProductImage = async (productId, imgString, updatedAt) => {
   if (typeof imgString !== "string" || !imgString.startsWith("data:image/")) return null;
-  const match = imgString.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  const match = imgString.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
   if (!match) return null;
 
   let buffer = Buffer.from(match[2], "base64");
@@ -267,8 +267,15 @@ const computeAdminSummary = async () => {
 const warmCache = async () => {
   try {
     console.log("🔥 Warming up cache...");
-    const [, summary] = await Promise.all([loadRawProducts(), computeAdminSummary()]);
+    const [rawProducts, summary] = await Promise.all([loadRawProducts(), computeAdminSummary()]);
     setCachedResponse("admin-summary", summary);
+    const externalUrl = (process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, "");
+    if (externalUrl) {
+      setCachedResponse(
+        `products:${externalUrl}`,
+        rawProducts.map((p) => formatProductForResponse(p, externalUrl))
+      );
+    }
     console.log("✅ Metadata cache warmed successfully");
     warmImageCacheAsync();
   } catch (err) {
@@ -285,24 +292,31 @@ const startDbKeepAlive = () => {
   }, 120000);
 };
 
-// Vercel-recommended CORS setup - MANUAL IMPLEMENTATION
+const isAllowedOrigin = (origin) => {
+  if (!origin) return false;
+  if (
+    origin === "https://indiangarment.vercel.app" ||
+    origin === "https://client-ruddy-rho.vercel.app" ||
+    origin === "capacitor://localhost" ||
+    origin === "ionic://localhost"
+  ) {
+    return true;
+  }
+  return (
+    /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+    /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin) ||
+    /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)
+  );
+};
+
+// CORS middleware supporting Vercel prod/previews, Capacitor Android (https://localhost), iOS, and local dev
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  const allowed = [
-    "https://client-ruddy-rho.vercel.app",
-    "https://indiangarment.vercel.app",
-    "http://localhost:3000",
-    "http://localhost:5173",
-    "capacitor://localhost"
-  ];
-
-  if (allowed.includes(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  } else {
-    // Default fallback to the primary live domain
-    res.setHeader("Access-Control-Allow-Origin", "https://client-ruddy-rho.vercel.app");
-  }
-
+  res.setHeader(
+    "Access-Control-Allow-Origin",
+    isAllowedOrigin(origin) ? origin : "https://indiangarment.vercel.app"
+  );
+  res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma, Expires");
   res.setHeader("Access-Control-Allow-Credentials", "true");
