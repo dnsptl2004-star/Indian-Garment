@@ -330,11 +330,27 @@ app.get("/api/admin/users", protect, adminOnly, async (req, res) => {
 
 app.patch("/api/admin/users/:id/role", protect, adminOnly, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid user ID" });
     const { role } = req.body;
     if (!["user", "admin"].includes(role)) return res.status(400).json({ error: "Invalid role" });
     const user = await User.findByIdAndUpdate(req.params.id, { $set: { role } }, { new: true });
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete("/api/admin/users/:id", protect, adminOnly, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid user ID" });
+    if (String(req.user?.id) === String(req.params.id)) {
+      return res.status(400).json({ error: "Cannot delete your own admin account" });
+    }
+    const deleted = await User.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: "User not found" });
+    if (deleted.email) {
+      await Address.deleteMany({ userEmail: deleted.email.trim().toLowerCase() }).catch(() => {});
+    }
+    res.json({ message: "User deleted", id: req.params.id });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -357,6 +373,7 @@ app.get("/api/admin/addresses", protect, adminOnly, async (req, res) => {
 
 app.patch("/api/admin/orders/:id/status", protect, adminOnly, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid order ID" });
     const { paymentStatus, orderStatus } = req.body;
     const update = {};
     if (paymentStatus !== undefined) update.paymentStatus = paymentStatus;
@@ -364,6 +381,15 @@ app.patch("/api/admin/orders/:id/status", protect, adminOnly, async (req, res) =
     const order = await Order.findByIdAndUpdate(req.params.id, { $set: update }, { new: true });
     if (!order) return res.status(404).json({ error: "Order not found" });
     res.json(order);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete("/api/admin/orders/:id", protect, adminOnly, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid order ID" });
+    const deleted = await Order.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: "Order not found" });
+    res.json({ message: "Order deleted", id: req.params.id });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
