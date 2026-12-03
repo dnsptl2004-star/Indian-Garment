@@ -11,6 +11,9 @@ const addressSchema = new mongoose.Schema(
     state: { type: String, required: true },
     pincode: { type: String, required: true },
     landmark: { type: String, default: "" },
+    lat: { type: Number },
+    lng: { type: Number },
+    mapUrl: { type: String, default: "" },
     isDefault: { type: Boolean, default: false },
   },
   { timestamps: true }

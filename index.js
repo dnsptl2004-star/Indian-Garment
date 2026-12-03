@@ -817,10 +817,20 @@ app.post("/api/checkout/create-order", protect, async (req, res) => {
       return res.status(400).json({ error: "UPI payment is disabled. Please use Cash on Delivery (COD)." });
     }
 
+    const cleanShipping = {
+      ...shippingAddress,
+      mapUrl:
+        typeof shippingAddress.mapUrl === "string" && /^https?:\/\//i.test(shippingAddress.mapUrl.trim())
+          ? shippingAddress.mapUrl.trim()
+          : Number.isFinite(Number(shippingAddress.lat)) && Number.isFinite(Number(shippingAddress.lng))
+            ? `https://www.google.com/maps?q=${Number(shippingAddress.lat)},${Number(shippingAddress.lng)}`
+            : "",
+    };
+
     const order = await Order.create({
       user: { name: user?.name || shippingAddress.fullName, email: customerEmail },
       items: processedItems,
-      shippingAddress,
+      shippingAddress: cleanShipping,
       couponCode: appliedCoupon,
       discountAmount,
       totalAmount,
