@@ -34,9 +34,11 @@ app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
-// Default security & caching headers middleware
+// Default security & hardening headers middleware
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
 });
 
@@ -350,6 +352,27 @@ const adminOnly = (req, res, next) => {
   next();
 };
 
+const isOwnerOrAdmin = (req, email) => {
+  if (!req.user) return false;
+  if (req.user.role === "admin") return true;
+  if (!req.user.email) return true; // Legacy token fallback
+  return req.user.email.toLowerCase() === String(email || "").trim().toLowerCase();
+};
+
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+const calculateCouponDiscount = (code, subTotal) => {
+  const normalized = String(code || "").trim().toUpperCase();
+  if (!normalized || subTotal <= 0) return { code: "", discount: 0 };
+  if (normalized === "FIRST10" || normalized === "FESTIVE10") {
+    return { code: normalized, discount: Math.round(subTotal * 0.1) };
+  }
+  if (normalized === "ROYAL500" && subTotal >= 2000) {
+    return { code: normalized, discount: 500 };
+  }
+  return { code: "", discount: 0 };
+};
+
 
 const PORT = process.env.PORT || 5000;
 
@@ -452,6 +475,7 @@ app.post("/api/login", async (req, res) => {
 app.get("/api/products/:id/image", async (req, res) => {
   try {
     const id = req.params.id;
+    if (!isValidObjectId(id)) return res.status(404).end();
     let entry = imageCache.get(id);
 
     if (!entry) {
@@ -584,6 +608,7 @@ app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
 
 app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid product ID" });
     const updateData = { ...req.body };
     if (typeof updateData.img === "string" && updateData.img.includes(`/api/products/${req.params.id}/image`)) {
       delete updateData.img;
@@ -603,6 +628,7 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
 
 app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid product ID" });
     await Product.findByIdAndDelete(req.params.id);
     rawProductsCache = null;
     imageCache.delete(String(req.params.id));
@@ -614,9 +640,10 @@ app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
 });
 
 // ✅ Addresses
-app.get("/api/checkout/addresses/:email", async (req, res) => {
+app.get("/api/checkout/addresses/:email", protect, async (req, res) => {
   try {
     const email = (req.params.email || "").trim().toLowerCase();
+    if (!email || !isOwnerOrAdmin(req, email)) return res.status(403).json({ error: "Access denied" });
     const cacheKey = `addresses:${email}`;
     let entry = getCachedResponse(cacheKey);
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
@@ -627,20 +654,23 @@ app.get("/api/checkout/addresses/:email", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post("/api/checkout/addresses", async (req, res) => {
+app.post("/api/checkout/addresses", protect, async (req, res) => {
   try {
-    const address = await Address.create(req.body);
-    if (req.body.userEmail) invalidateCache(`addresses:${req.body.userEmail.trim().toLowerCase()}`);
+    const email = (req.body.userEmail || req.user?.email || "").trim().toLowerCase();
+    if (!email || !isOwnerOrAdmin(req, email)) return res.status(403).json({ error: "Access denied" });
+    const address = await Address.create({ ...req.body, userEmail: email });
+    invalidateCache(`addresses:${email}`);
     invalidateCache("admin-addresses");
     res.json(address);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // ✅ Orders - GET
-app.get("/api/checkout/orders/:email", async (req, res) => {
+app.get("/api/checkout/orders/:email", protect, async (req, res) => {
   try {
     const email = req.params.email || req.query.email;
     if (!email) return res.status(400).json({ error: "Email required" });
+    if (!isOwnerOrAdmin(req, email)) return res.status(403).json({ error: "Access denied" });
     const cacheKey = `orders:${email.trim().toLowerCase()}`;
     let entry = getCachedResponse(cacheKey);
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
@@ -651,30 +681,73 @@ app.get("/api/checkout/orders/:email", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Orders - CREATE
-app.post("/api/checkout/create-order", async (req, res) => {
+// ✅ Orders - CREATE (with server-side product price, stock, quantity & coupon verification)
+app.post("/api/checkout/create-order", protect, async (req, res) => {
   try {
-    const { user, items = [], shippingAddress, paymentMethod } = req.body;
-    if (!items.length) return res.status(400).json({ error: "Cart is empty" });
-    const processedItems = items.map((item) => ({
-      ...item,
-      size: Array.isArray(item.size) ? (item.size[0] || "Standard") : (item.size || "Standard"),
-    }));
+    const { user, items = [], shippingAddress = {}, paymentMethod = "cod", couponCode = "" } = req.body;
+    const customerEmail = (user?.email || req.user?.email || "").trim().toLowerCase();
+    if (!customerEmail || !isOwnerOrAdmin(req, customerEmail)) {
+      return res.status(403).json({ error: "Valid signed-in account required" });
+    }
+    if (!Array.isArray(items) || !items.length) {
+      return res.status(400).json({ error: "Cart is empty" });
+    }
+    if (!shippingAddress.fullName || !shippingAddress.phone || !shippingAddress.line1 || !shippingAddress.city || !shippingAddress.pincode) {
+      return res.status(400).json({ error: "Complete shipping address is required" });
+    }
 
-    const totalAmount = processedItems.reduce((sum, i) => sum + Number(i.price || 0), 0);
+    const validIds = items.map((i) => i.product || i._id).filter(isValidObjectId);
+    const dbProducts = validIds.length
+      ? await Product.find({ _id: { $in: validIds } }).select("_id name price inStock brand").lean()
+      : [];
+    const productMap = new Map(dbProducts.map((p) => [String(p._id), p]));
+
+    const processedItems = [];
+    for (const item of items) {
+      const pid = String(item.product || item._id || "");
+      const dbProd = productMap.get(pid);
+      if (dbProd && dbProd.inStock === false) {
+        return res.status(400).json({ error: `"${dbProd.name}" is currently out of stock` });
+      }
+      const qty = Math.max(1, Math.min(20, parseInt(item.quantity || item.count || 1, 10) || 1));
+      const unitPrice = dbProd ? Number(dbProd.price || 0) : Math.max(0, Number(item.price || 0));
+      const chosenSize = Array.isArray(item.size) ? (item.size[0] || "Standard") : (item.size || "Standard");
+
+      processedItems.push({
+        product: isValidObjectId(pid) ? pid : undefined,
+        name: dbProd?.name || item.name || "Garment",
+        price: unitPrice,
+        img: typeof item.img === "string" && !item.img.startsWith("data:image/") ? item.img : "",
+        size: String(chosenSize),
+        fabric: item.fabric || "",
+        color: item.color || "",
+        brand: dbProd?.brand || item.brand || "Indian Garment",
+        quantity: qty,
+        count: qty,
+      });
+    }
+
+    const subTotal = processedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const { code: appliedCoupon, discount: discountAmount } = calculateCouponDiscount(couponCode, subTotal);
+    const totalAmount = Math.max(0, subTotal - discountAmount);
+
     const order = await Order.create({
-      user,
+      user: { name: user?.name || shippingAddress.fullName, email: customerEmail },
       items: processedItems,
       shippingAddress,
+      couponCode: appliedCoupon,
+      discountAmount,
       totalAmount,
-      paymentMethod,
+      paymentMethod: ["cod", "upi"].includes(paymentMethod) ? paymentMethod : "cod",
       paymentStatus: "pending",
       orderStatus: "pending",
     });
-    if (user?.email) invalidateCache(`orders:${user.email.trim().toLowerCase()}`);
+
+    invalidateCache(`orders:${customerEmail}`);
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
-    const upiUrl = paymentMethod === "upi"
+
+    const upiUrl = order.paymentMethod === "upi"
       ? `upi://pay?pa=indiangarment@upi&pn=IndianGarment&am=${totalAmount}&cu=INR`
       : null;
     res.json({ ...order.toObject(), upiUrl });
@@ -682,11 +755,13 @@ app.post("/api/checkout/create-order", async (req, res) => {
 });
 
 // ✅ Orders - CONFIRM UPI
-app.post("/api/checkout/confirm-upi", async (req, res) => {
+app.post("/api/checkout/confirm-upi", protect, async (req, res) => {
   try {
     const { orderId, paymentReference } = req.body;
+    if (!isValidObjectId(orderId)) return res.status(400).json({ error: "Invalid order ID" });
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ error: "Order not found" });
+    if (!isOwnerOrAdmin(req, order.user?.email)) return res.status(403).json({ error: "Access denied" });
     order.paymentStatus = "paid";
     order.paymentReference = paymentReference;
     order.orderStatus = "confirmed";
@@ -699,10 +774,12 @@ app.post("/api/checkout/confirm-upi", async (req, res) => {
 });
 
 // ✅ Orders - CANCEL
-app.delete("/api/checkout/orders/:id", async (req, res) => {
+app.delete("/api/checkout/orders/:id", protect, async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid order ID" });
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "Order not found" });
+    if (!isOwnerOrAdmin(req, order.user?.email)) return res.status(403).json({ error: "Access denied" });
     if (order.orderStatus === "delivered") return res.status(400).json({ error: "Delivered orders cannot be cancelled" });
     if (order.orderStatus === "cancelled") return res.status(400).json({ error: "Order already cancelled" });
     order.orderStatus = "cancelled";
@@ -760,6 +837,7 @@ app.get("/api/admin/users", protect, adminOnly, async (req, res) => {
 
 app.patch("/api/admin/users/:id/role", protect, adminOnly, async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid user ID" });
     const { role } = req.body;
     if (!["user", "admin"].includes(role)) return res.status(400).json({ error: "Invalid role" });
     const user = await User.findByIdAndUpdate(req.params.id, { $set: { role } }, { new: true }).select("-password").lean();
@@ -794,6 +872,7 @@ app.get("/api/admin/addresses", protect, adminOnly, async (req, res) => {
 
 app.patch("/api/admin/orders/:id/status", protect, adminOnly, async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid order ID" });
     const { paymentStatus, orderStatus } = req.body;
     const update = {};
     if (paymentStatus !== undefined) update.paymentStatus = paymentStatus;
@@ -816,6 +895,15 @@ app.use((req, res) => {
     path: req.path,
     fullUrl: req.originalUrl,
   });
+});
+
+// ✅ Global JSON error handler (catches malformed JSON / body errors cleanly)
+app.use((err, req, res, next) => {
+  if (err?.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Invalid JSON request body" });
+  }
+  console.error("Unhandled server error:", err?.message || err);
+  res.status(err?.status || 500).json({ error: err?.message || "Internal server error" });
 });
 
 // Start HTTP server immediately so health checks never block on MongoDB cold handshake
