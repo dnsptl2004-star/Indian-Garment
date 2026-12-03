@@ -266,19 +266,32 @@ const computeAdminSummary = async () => {
 };
 
 // Non-blocking startup warm-up: fast 5KB metadata first, then background image binary hydration
+const fetchAdminOrders = () => Order.find().select("-items.img").sort({ createdAt: -1 }).lean();
+const fetchAdminUsers = () => User.find().select("-password").sort({ createdAt: -1 }).lean();
+
 const warmCache = async () => {
   try {
     console.log("🔥 Warming up cache...");
-    const [rawProducts, summary] = await Promise.all([loadRawProducts(), computeAdminSummary()]);
+    const [rawProducts, summary, users, orders] = await Promise.all([
+      loadRawProducts(),
+      computeAdminSummary(),
+      fetchAdminUsers(),
+      fetchAdminOrders(),
+    ]);
     setCachedResponse("admin-summary", summary);
+    setCachedResponse("admin-users", users, USER_CACHE_TTL);
+    setCachedResponse("admin-orders", orders, USER_CACHE_TTL);
     const externalUrl = (process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, "");
     if (externalUrl) {
+      const formattedProducts = rawProducts.map((p) => formatProductForResponse(p, externalUrl));
+      setCachedResponse(`products:${externalUrl}`, formattedProducts);
       setCachedResponse(
-        `products:${externalUrl}`,
-        rawProducts.map((p) => formatProductForResponse(p, externalUrl))
+        `admin-bootstrap:${externalUrl}`,
+        { summary, products: formattedProducts, users, orders },
+        USER_CACHE_TTL
       );
     }
-    console.log("✅ Metadata cache warmed successfully");
+    console.log("✅ Metadata + admin bootstrap cache warmed successfully");
     warmImageCacheAsync();
   } catch (err) {
     console.error("❌ Cache warming failed:", err.message);
@@ -868,14 +881,16 @@ app.get("/api/admin/bootstrap", protect, adminOnly, async (req, res) => {
     let entry = getCachedResponse(cacheKey);
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
 
-    const [summary, rawProducts, users, orders] = await Promise.all([
-      computeAdminSummary(),
-      getRawProducts(),
-      User.find().select("-password").sort({ createdAt: -1 }).lean(),
-      Order.find().sort({ createdAt: -1 }).lean(),
-    ]);
-    const formattedProducts = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
-    entry = setCachedResponse(cacheKey, { summary, products: formattedProducts, users, orders }, USER_CACHE_TTL);
+    entry = await withInFlight(cacheKey, async () => {
+      const [summary, rawProducts, users, orders] = await Promise.all([
+        computeAdminSummary(),
+        getRawProducts(),
+        fetchAdminUsers(),
+        fetchAdminOrders(),
+      ]);
+      const formattedProducts = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
+      return setCachedResponse(cacheKey, { summary, products: formattedProducts, users, orders }, USER_CACHE_TTL);
+    });
     return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -943,7 +958,7 @@ app.get("/api/admin/orders", protect, adminOnly, async (req, res) => {
     let entry = getCachedResponse("admin-orders");
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
 
-    const orders = await Order.find().sort({ createdAt: -1 }).lean();
+    const orders = await fetchAdminOrders();
     entry = setCachedResponse("admin-orders", orders, USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }

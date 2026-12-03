@@ -371,16 +371,44 @@ app.delete("/api/checkout/orders/:id", async (req, res) => {
 });
 
 // ✅ Admin routes - inline
+app.get("/api/admin/bootstrap", protect, adminOnly, async (_req, res) => {
+  try {
+    const [usersCount, productsCount, ordersCount, revenueAgg, products, users, orders] = await Promise.all([
+      User.estimatedDocumentCount(),
+      Product.estimatedDocumentCount(),
+      Order.estimatedDocumentCount(),
+      Order.aggregate([
+        { $match: { orderStatus: "delivered" } },
+        { $group: { _id: null, total: { $sum: "$totalAmount" } } },
+      ]),
+      Product.find().sort({ createdAt: -1 }).lean(),
+      User.find().select("-password").sort({ createdAt: -1 }).lean(),
+      Order.find().select("-items.img").sort({ createdAt: -1 }).lean(),
+    ]);
+    res.json({
+      summary: {
+        users: usersCount,
+        products: productsCount,
+        orders: ordersCount,
+        revenue: revenueAgg[0]?.total || 0,
+      },
+      products,
+      users,
+      orders,
+    });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 app.get("/api/admin/summary", protect, adminOnly, async (req, res) => {
   try {
-    const [users, products, orders] = await Promise.all([
-      User.countDocuments(),
-      Product.countDocuments(),
-      Order.countDocuments()
-    ]);
-    const revenue = await Order.aggregate([
-      { $match: { orderStatus: "delivered" } },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
+    const [users, products, orders, revenue] = await Promise.all([
+      User.estimatedDocumentCount(),
+      Product.estimatedDocumentCount(),
+      Order.estimatedDocumentCount(),
+      Order.aggregate([
+        { $match: { orderStatus: "delivered" } },
+        { $group: { _id: null, total: { $sum: "$totalAmount" } } }
+      ])
     ]);
     res.json({ users, products, orders, revenue: revenue[0]?.total || 0 });
   } catch (err) { res.status(500).json({ error: err.message }); }
