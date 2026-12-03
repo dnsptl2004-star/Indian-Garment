@@ -181,6 +181,9 @@ app.post("/api/login", async (req, res) => {
       .maxTimeMS(5000);
     
     if (!user) return res.status(401).json({ error: "Invalid credentials" });
+    if (!user.password) {
+      return res.status(401).json({ error: "This account uses Google Sign-In. Please click Continue with Google." });
+    }
     
     const isMatch = await bcrypt.compare(password, user.password);
     
@@ -196,6 +199,68 @@ app.post("/api/login", async (req, res) => {
     });
   } catch (err) { 
     res.status(500).json({ error: err.message }); 
+  }
+});
+
+app.post("/api/auth/google", async (req, res) => {
+  try {
+    const { credential } = req.body || {};
+    if (!credential) return res.status(400).json({ error: "Google credential is required" });
+
+    const expectedClientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+    if (!expectedClientId) {
+      return res.status(503).json({ error: "Google Sign-In is not configured on the server yet (missing GOOGLE_CLIENT_ID)" });
+    }
+
+    const tokenRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    if (!tokenRes.ok) return res.status(401).json({ error: "Invalid Google credential" });
+
+    const payload = await tokenRes.json();
+    const isValidIssuer = payload.iss === "accounts.google.com" || payload.iss === "https://accounts.google.com";
+    const isEmailVerified = payload.email_verified === true || payload.email_verified === "true";
+    const isUnexpired = Number(payload.exp || 0) * 1000 > Date.now();
+
+    if (payload.aud !== expectedClientId || !isValidIssuer || !payload.email || !isEmailVerified || !isUnexpired) {
+      return res.status(401).json({ error: "Google token verification failed" });
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    const displayName = (payload.name || email.split("@")[0]).trim();
+    const googleId = String(payload.sub || "");
+    const avatar = String(payload.picture || "");
+
+    let user = await User.findOne({ email });
+    if (!user) {
+      user = await User.create({
+        name: displayName,
+        email,
+        password: "",
+        authProvider: "google",
+        googleId,
+        avatar,
+        role: "user",
+      });
+    } else {
+      let dirty = false;
+      if (googleId && !user.googleId) {
+        user.googleId = googleId;
+        dirty = true;
+      }
+      if (avatar && !user.avatar) {
+        user.avatar = avatar;
+        dirty = true;
+      }
+      if (dirty) await user.save();
+    }
+
+    setCachedUser(email, user.toObject ? user.toObject() : user);
+    res.json({
+      message: "Google Sign-In successful",
+      token: makeToken(user),
+      user: { _id: user._id, name: user.name, email: user.email, role: user.role, avatar: user.avatar },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
