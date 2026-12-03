@@ -812,6 +812,11 @@ app.post("/api/checkout/create-order", protect, async (req, res) => {
     const { code: appliedCoupon, discount: discountAmount } = calculateCouponDiscount(couponCode, subTotal);
     const totalAmount = Math.max(0, subTotal - discountAmount);
 
+    const normalizedMethod = String(paymentMethod || "cod").trim().toLowerCase();
+    if (normalizedMethod === "upi") {
+      return res.status(400).json({ error: "UPI payment is disabled. Please use Cash on Delivery (COD)." });
+    }
+
     const order = await Order.create({
       user: { name: user?.name || shippingAddress.fullName, email: customerEmail },
       items: processedItems,
@@ -819,7 +824,7 @@ app.post("/api/checkout/create-order", protect, async (req, res) => {
       couponCode: appliedCoupon,
       discountAmount,
       totalAmount,
-      paymentMethod: ["cod", "upi"].includes(paymentMethod) ? paymentMethod : "cod",
+      paymentMethod: "cod",
       paymentStatus: "pending",
       orderStatus: "pending",
     });
@@ -828,30 +833,13 @@ app.post("/api/checkout/create-order", protect, async (req, res) => {
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
 
-    const upiUrl = order.paymentMethod === "upi"
-      ? `upi://pay?pa=indiangarment@upi&pn=IndianGarment&am=${totalAmount}&cu=INR`
-      : null;
-    res.json({ ...order.toObject(), upiUrl });
+    res.json(order.toObject());
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Orders - CONFIRM UPI
-app.post("/api/checkout/confirm-upi", protect, async (req, res) => {
-  try {
-    const { orderId, paymentReference } = req.body;
-    if (!isValidObjectId(orderId)) return res.status(400).json({ error: "Invalid order ID" });
-    const order = await Order.findById(orderId);
-    if (!order) return res.status(404).json({ error: "Order not found" });
-    if (!isOwnerOrAdmin(req, order.user?.email)) return res.status(403).json({ error: "Access denied" });
-    order.paymentStatus = "paid";
-    order.paymentReference = paymentReference;
-    order.orderStatus = "confirmed";
-    await order.save();
-    if (order.user?.email) invalidateCache(`orders:${order.user.email.trim().toLowerCase()}`);
-    invalidateCache("admin-orders");
-    invalidateCache("admin-summary");
-    res.json({ message: "Payment confirmed" });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+// ✅ Orders - UPI discontinued
+app.post("/api/checkout/confirm-upi", protect, async (_req, res) => {
+  res.status(410).json({ error: "UPI payment is discontinued. Please place orders using Cash on Delivery (COD)." });
 });
 
 // ✅ Orders - CANCEL
