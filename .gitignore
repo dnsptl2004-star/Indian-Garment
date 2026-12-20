@@ -3,3 +3,8 @@ server/node_modules/
 client/node_modules/
 npm-debug.log*
 .DS_Store
+.env.local
+.env.*.local
+*.log
+r.json
+r2.json

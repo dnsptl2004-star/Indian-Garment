@@ -28,6 +28,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(compression({ level: 6, threshold: 512 }));
 app.use(express.json({ limit: "10mb" }));
@@ -39,7 +40,53 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), payment=(), geolocation=(self)");
+  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
   next();
+});
+
+// Lightweight in-memory sliding-window rate limiter for auth & checkout endpoints
+const createRateLimiter = ({ windowMs = 15 * 60 * 1000, max = 30, message = "Too many requests, please try again shortly" } = {}) => {
+  const hits = new Map();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of hits.entries()) {
+      if (now >= v.resetAt) hits.delete(k);
+    }
+  }, Math.min(windowMs, 5 * 60 * 1000));
+  if (timer.unref) timer.unref();
+
+  return (req, res, next) => {
+    const ip = req.ip || req.headers["x-forwarded-for"] || "unknown";
+    const now = Date.now();
+    let entry = hits.get(ip);
+    if (!entry || now >= entry.resetAt) {
+      entry = { count: 1, resetAt: now + windowMs };
+      hits.set(ip, entry);
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      const retrySec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader("Retry-After", String(retrySec));
+      return res.status(429).json({ error: message });
+    }
+    return next();
+  };
+};
+
+const authRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: "Too many sign-in attempts. Please wait a few minutes and retry.",
+});
+
+const orderRateLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  message: "Too many order requests. Please wait a moment and try again.",
 });
 
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
@@ -447,12 +494,22 @@ app.get("/favicon.ico", (req, res) => {
 });
 
 // ✅ Auth
-app.post("/api/register", async (req, res) => {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+app.post("/api/register", authRateLimiter, async (req, res) => {
   try {
     const { name, username, email, password } = req.body;
-    const finalName = name || username;
-    if (!finalName || !email || !password) return res.status(400).json({ error: "All fields required" });
-    const normalizedEmail = email.trim().toLowerCase();
+    const finalName = String(name || username || "").trim();
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    if (!finalName || !normalizedEmail || !password) {
+      return res.status(400).json({ error: "All fields required" });
+    }
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      return res.status(400).json({ error: "Please enter a valid email address" });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: "Password must be at least 6 characters" });
+    }
     const [existingUser, hashed] = await Promise.all([
       User.findOne({ email: normalizedEmail }).select("_id").lean(),
       bcrypt.hash(password, 8),
@@ -466,10 +523,13 @@ app.post("/api/register", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post("/api/login", async (req, res) => {
+app.post("/api/login", authRateLimiter, async (req, res) => {
   try {
     const email = (req.body.email || "").trim().toLowerCase();
     const { password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required" });
+    }
     const memoKey = `user-${email}`;
     let user = getMemo(memoKey);
 
@@ -488,7 +548,7 @@ app.post("/api/login", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-app.post("/api/auth/google", async (req, res) => {
+app.post("/api/auth/google", authRateLimiter, async (req, res) => {
   try {
     const { credential } = req.body || {};
     if (!credential) return res.status(400).json({ error: "Google credential is required" });
@@ -763,7 +823,7 @@ app.get("/api/checkout/orders/:email", protect, async (req, res) => {
 });
 
 // ✅ Orders - CREATE (with server-side product price, stock, quantity & coupon verification)
-app.post("/api/checkout/create-order", protect, async (req, res) => {
+app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, res) => {
   try {
     const { user, items = [], shippingAddress = {}, paymentMethod = "cod", couponCode = "" } = req.body;
     const customerEmail = (user?.email || req.user?.email || "").trim().toLowerCase();

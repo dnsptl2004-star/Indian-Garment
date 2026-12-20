@@ -2,8 +2,9 @@
     "name": "fullstack",
     "private": true,
     "scripts": {
-        "dev": "concurrently \"npm run dev --prefix client\" \"npm run dev --prefix server\"",
+        "dev": "concurrently \"npm run dev --prefix client\" \"node --watch index.js\"",
         "build": "node --check index.js",
+        "test": "node --test tests/backend.test.mjs",
         "start": "node index.js"
     },
     "devDependencies": {
