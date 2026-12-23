@@ -11,6 +11,7 @@ import User from "./models/User.js";
 import Product from "./models/Product.js";
 import Address from "./models/Address.js";
 import Order from "./models/Order.js";
+import { buildOrderNotificationContent, notifyOrderCreated } from "./utils/orderNotifications.js";
 
 dotenv.config();
 
@@ -350,7 +351,24 @@ app.post("/api/checkout/create-order", async (req, res) => {
         }
       : shippingAddress;
     const order = await Order.create({ user, items, shippingAddress: cleanShipping, totalAmount, paymentMethod: "cod", paymentStatus: "pending", orderStatus: "pending" });
-    res.json(order.toObject());
+    const orderObj = order.toObject();
+    const resolveAdminEmail = async () => {
+      const adminUser = await User.findOne({ role: "admin" }).select("email").lean();
+      return adminUser?.email || "";
+    };
+    const fallbackContent = buildOrderNotificationContent(orderObj);
+    const timeoutFallback = {
+      pending: true,
+      links: {
+        adminWhatsappUrl: fallbackContent.adminWhatsappUrl,
+        clientWhatsappUrl: fallbackContent.clientWhatsappUrl,
+      },
+    };
+    const notifications = await Promise.race([
+      notifyOrderCreated(orderObj, { resolveAdminEmail }).catch(() => timeoutFallback),
+      new Promise((resolve) => setTimeout(() => resolve(timeoutFallback), 3500)),
+    ]);
+    res.json({ ...orderObj, notifications: notifications || timeoutFallback });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

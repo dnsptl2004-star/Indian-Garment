@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  normalizeWhatsAppPhone,
+  buildOrderNotificationContent,
+  notifyOrderCreated,
+} from "../utils/orderNotifications.js";
 
 const PORT = 5071;
 process.env.PORT = String(PORT);
@@ -86,6 +91,78 @@ test("Indian Garment backend security, headers, validation & auth guards", async
 
     const notFound = await req("GET", "/api/does-not-exist-check");
     assert.equal(notFound.status, 404);
+  }
+});
+
+test("builds escaped order notification payloads and dispatches client + admin notifications", async () => {
+  assert.equal(normalizeWhatsAppPhone("9876543210"), "919876543210");
+  assert.equal(normalizeWhatsAppPhone("09876543210"), "919876543210");
+  assert.equal(normalizeWhatsAppPhone("+91 77789 52523"), "917778952523");
+
+  const sampleOrder = {
+    _id: "67691234abcd5678ef901234",
+    user: { name: "Dhruv <Admin>", email: "customer@example.com" },
+    items: [{ name: "Silk Kurta <Royal>", size: "L", quantity: 2, price: 1499 }],
+    shippingAddress: {
+      fullName: "Dhruv Patel",
+      phone: "9876543210",
+      line1: "CG Road",
+      city: "Ahmedabad",
+      state: "Gujarat",
+      pincode: "380009",
+      lat: 23.0225,
+      lng: 72.5714,
+    },
+    couponCode: "FIRST10",
+    discountAmount: 300,
+    totalAmount: 2698,
+  };
+
+  const content = buildOrderNotificationContent(sampleOrder, {
+    adminWhatsApp: "7778952523",
+  });
+  assert.equal(content.orderRef, "EF901234");
+  assert.equal(content.clientDigits, "919876543210");
+  assert.equal(content.adminDigits, "917778952523");
+  assert.match(content.clientSubject, /EF901234/);
+  assert.match(content.adminSubject, /Dhruv Patel/);
+  assert.ok(!content.clientHtml.includes("<Royal>"));
+  assert.ok(content.clientHtml.includes("&lt;Royal&gt;"));
+  assert.ok(content.adminWhatsappUrl.startsWith("https://wa.me/917778952523?text="));
+  assert.ok(content.clientWhatsappUrl.startsWith("https://wa.me/919876543210?text="));
+
+  const prevWebhook = process.env.WHATSAPP_WEBHOOK_URL;
+  const prevResend = process.env.RESEND_API_KEY;
+  const prevFetch = globalThis.fetch;
+  const calls = [];
+  process.env.WHATSAPP_WEBHOOK_URL = "https://example.invalid/wa";
+  process.env.RESEND_API_KEY = "re_test_mock";
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body) });
+    return { ok: true, text: async () => "ok" };
+  };
+
+  try {
+    const result = await notifyOrderCreated(sampleOrder, { adminEmail: "storeadmin@example.com" });
+    assert.equal(result.email.client.status, "sent");
+    assert.equal(result.email.admin.status, "sent");
+    assert.equal(result.whatsapp.client.status, "sent");
+    assert.equal(result.whatsapp.admin.status, "sent");
+    assert.equal(calls.length, 4);
+    assert.deepEqual(
+      calls.filter((c) => c.url.includes("resend")).map((c) => c.body.to[0]).sort(),
+      ["customer@example.com", "storeadmin@example.com"]
+    );
+    assert.deepEqual(
+      calls.filter((c) => c.url.includes("/wa")).map((c) => c.body.digits).sort(),
+      ["917778952523", "919876543210"]
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevWebhook === undefined) delete process.env.WHATSAPP_WEBHOOK_URL;
+    else process.env.WHATSAPP_WEBHOOK_URL = prevWebhook;
+    if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevResend;
   }
 });
 

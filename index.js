@@ -21,6 +21,7 @@ import User from "./models/User.js";
 import Product from "./models/Product.js";
 import Address from "./models/Address.js";
 import Order from "./models/Order.js";
+import { buildOrderNotificationContent, notifyOrderCreated } from "./utils/orderNotifications.js";
 
 dotenv.config();
 
@@ -903,7 +904,35 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
 
-    res.json(order.toObject());
+    const orderObj = order.toObject();
+    const resolveAdminEmail = async () => {
+      const adminUser = await User.findOne({ role: "admin" }).select("email").lean();
+      return adminUser?.email || "";
+    };
+    const notificationPromise = notifyOrderCreated(orderObj, { resolveAdminEmail })
+      .then((summary) => {
+        console.log("Order notifications:", JSON.stringify({ orderId: orderObj._id, email: summary.email, whatsapp: summary.whatsapp }));
+        return summary;
+      })
+      .catch((err) => {
+        console.error("Order notification error:", err.message);
+        return null;
+      });
+
+    const fallbackContent = buildOrderNotificationContent(orderObj);
+    const timeoutFallback = {
+      pending: true,
+      links: {
+        adminWhatsappUrl: fallbackContent.adminWhatsappUrl,
+        clientWhatsappUrl: fallbackContent.clientWhatsappUrl,
+      },
+    };
+    const notifications = await Promise.race([
+      notificationPromise,
+      new Promise((resolve) => setTimeout(() => resolve(timeoutFallback), 3500)),
+    ]);
+
+    res.json({ ...orderObj, notifications: notifications || timeoutFallback });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
