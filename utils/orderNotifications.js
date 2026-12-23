@@ -1,7 +1,8 @@
 import nodemailer from "nodemailer";
 
 const DEFAULT_STORE_NAME = "Indian Garment";
-const DEFAULT_STORE_WHATSAPP = "7778952523";
+const DEFAULT_ADMIN_EMAIL = "dnsptl2004@gmail.com";
+const DEFAULT_STORE_WHATSAPP = "917778952523";
 
 export function normalizeWhatsAppPhone(raw, defaultCountryCode = "91") {
   const digits = String(raw || "").replace(/\D/g, "");
@@ -425,7 +426,7 @@ export async function notifyOrderCreated(order, options = {}) {
     process.env.STORE_ADMIN_EMAIL ||
     process.env.SMTP_USER ||
     process.env.EMAIL_USER ||
-    ""
+    DEFAULT_ADMIN_EMAIL
   )
     .trim()
     .toLowerCase();
@@ -434,7 +435,7 @@ export async function notifyOrderCreated(order, options = {}) {
     try {
       adminEmail = String((await options.resolveAdminEmail()) || "").trim().toLowerCase();
     } catch {
-      adminEmail = "";
+      adminEmail = DEFAULT_ADMIN_EMAIL;
     }
   }
 
