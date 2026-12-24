@@ -731,6 +731,27 @@ app.get("/api/products/search", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ✅ Single Product Lookup (used by direct share links when product is not yet cached)
+app.get("/api/products/:id", async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid product ID" });
+    }
+    const baseUrl = getRequestBaseUrl(req);
+    const rawProducts = await getRawProducts();
+    let product = rawProducts.find((p) => String(p._id) === String(req.params.id));
+    if (!product) {
+      product = await Product.findById(req.params.id).lean();
+    }
+    if (!product) {
+      return res.status(404).json({ error: "Product not found" });
+    }
+    return res.json(formatProductForResponse(product, baseUrl));
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.get("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
     const baseUrl = getRequestBaseUrl(req);

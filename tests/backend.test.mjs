@@ -97,6 +97,10 @@ test("Indian Garment backend security, headers, validation & auth guards", async
 
     const notFound = await req("GET", "/api/does-not-exist-check");
     assert.equal(notFound.status, 404);
+
+    const invalidProductLookup = await req("GET", "/api/products/not-a-valid-id");
+    assert.equal(invalidProductLookup.status, 400);
+    assert.equal(JSON.parse(invalidProductLookup.body).error, "Invalid product ID");
   }
 });
 
