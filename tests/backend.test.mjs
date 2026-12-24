@@ -4,9 +4,11 @@ import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  isEmailConfigured,
   normalizeWhatsAppPhone,
   buildOrderNotificationContent,
   notifyOrderCreated,
+  sendEmailMessage,
 } from "../utils/orderNotifications.js";
 
 const PORT = 5071;
@@ -167,6 +169,47 @@ test("builds escaped order notification payloads and dispatches client + admin n
     else process.env.WHATSAPP_WEBHOOK_URL = prevWebhook;
     if (prevResend === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = prevResend;
+  }
+
+  // Verify HTTPS Brevo and Google Apps Script Gmail webhook providers
+  const prevBrevo = process.env.BREVO_API_KEY;
+  const prevGmailWebhook = process.env.GMAIL_WEBHOOK_URL;
+  const prevSmtpUser = process.env.SMTP_USER;
+  const prevSmtpPass = process.env.SMTP_PASS;
+  try {
+    process.env.BREVO_API_KEY = "xkeysib-test";
+    assert.equal(isEmailConfigured(), true);
+    globalThis.fetch = async () => ({ ok: true, text: async () => "{}" });
+    const brevoRes = await sendEmailMessage({
+      to: "customer@example.com",
+      subject: "Order Test",
+      text: "Hello",
+    });
+    assert.equal(brevoRes.status, "sent");
+    assert.equal(brevoRes.provider, "brevo");
+
+    delete process.env.BREVO_API_KEY;
+    process.env.GMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/test/exec";
+    assert.equal(isEmailConfigured(), true);
+    globalThis.fetch = async () => ({ ok: true, text: async () => '{"ok":false,"error":"Quota exceeded"}' });
+    const gasErr = await sendEmailMessage({ to: "customer@example.com", subject: "Test", text: "Hi" });
+    assert.equal(gasErr.status, "failed");
+    assert.equal(gasErr.provider, "gmail-webhook");
+
+    globalThis.fetch = async () => ({ ok: true, text: async () => '{"ok":true}' });
+    const gasOk = await sendEmailMessage({ to: "customer@example.com", subject: "Test", text: "Hi" });
+    assert.equal(gasOk.status, "sent");
+    assert.equal(gasOk.provider, "gmail-webhook");
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevBrevo === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = prevBrevo;
+    if (prevGmailWebhook === undefined) delete process.env.GMAIL_WEBHOOK_URL;
+    else process.env.GMAIL_WEBHOOK_URL = prevGmailWebhook;
+    if (prevSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = prevSmtpUser;
+    if (prevSmtpPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = prevSmtpPass;
   }
 });
 

@@ -262,6 +262,8 @@ function resolveSmtpConfig() {
 }
 
 export function isEmailConfigured() {
+  if ((process.env.BREVO_API_KEY || "").trim()) return true;
+  if ((process.env.GMAIL_WEBHOOK_URL || "").trim()) return true;
   if ((process.env.RESEND_API_KEY || "").trim()) return true;
   const { host, user, pass } = resolveSmtpConfig();
   return Boolean(host && user && pass);
@@ -280,10 +282,12 @@ function getEmailTransporter(portOverride) {
     host,
     port,
     secure: port === 465,
+    requireTLS: port === 587,
+    family: 4, // Avoid IPv6 hangs on cloud containers (Render/Docker)
     auth: { user, pass },
-    connectionTimeout: 5000,
-    greetingTimeout: 5000,
-    socketTimeout: 7000,
+    connectionTimeout: 3000,
+    greetingTimeout: 3000,
+    socketTimeout: 5000,
   });
   cachedTransportKey = key;
   return cachedTransporter;
@@ -296,8 +300,13 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
   }
 
   const cleanReplyTo = String(replyTo || "").trim();
-  const resendKey = (process.env.RESEND_API_KEY || "").trim();
   const { host, port, user } = resolveSmtpConfig();
+  const senderEmail = (
+    process.env.EMAIL_FROM_ADDRESS ||
+    user ||
+    process.env.ADMIN_EMAIL ||
+    DEFAULT_ADMIN_EMAIL
+  ).trim();
   const fromAddress = (
     process.env.EMAIL_FROM ||
     process.env.SMTP_FROM ||
@@ -305,6 +314,72 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
     "Indian Garment <onboarding@resend.dev>"
   ).trim();
 
+  // Option 1 (HTTPS port 443 — never blocked on Render Free Tier): Brevo API
+  const brevoKey = (process.env.BREVO_API_KEY || "").trim();
+  if (brevoKey) {
+    try {
+      const brevoPayload = {
+        sender: { name: process.env.STORE_NAME || DEFAULT_STORE_NAME, email: senderEmail },
+        to: [{ email: recipient }],
+        subject,
+        textContent: text,
+        htmlContent: html || undefined,
+      };
+      if (cleanReplyTo) brevoPayload.replyTo = { email: cleanReplyTo };
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": brevoKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(brevoPayload),
+      });
+      if (!res.ok) {
+        const errBody = await res.text();
+        return { status: "failed", provider: "brevo", error: errBody.slice(0, 200) };
+      }
+      return { status: "sent", provider: "brevo" };
+    } catch (err) {
+      return { status: "failed", provider: "brevo", error: err.message };
+    }
+  }
+
+  // Option 2 (HTTPS port 443 — sends real Gmail from your Google account): Apps Script Webhook
+  const gmailWebhookUrl = (process.env.GMAIL_WEBHOOK_URL || "").trim();
+  if (gmailWebhookUrl) {
+    try {
+      const res = await fetch(gmailWebhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          secret: (process.env.GMAIL_WEBHOOK_SECRET || "").trim(),
+          to: recipient,
+          subject,
+          text,
+          html,
+          replyTo: cleanReplyTo || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.text();
+        return { status: "failed", provider: "gmail-webhook", error: errBody.slice(0, 200) };
+      }
+      const rawText = await res.text();
+      try {
+        const parsed = JSON.parse(rawText);
+        if (parsed && parsed.ok === false) {
+          return { status: "failed", provider: "gmail-webhook", error: parsed.error || "Apps Script returned ok:false" };
+        }
+      } catch {}
+      return { status: "sent", provider: "gmail-webhook" };
+    } catch (err) {
+      return { status: "failed", provider: "gmail-webhook", error: err.message };
+    }
+  }
+
+  // Option 3 (HTTPS port 443): Resend API
+  const resendKey = (process.env.RESEND_API_KEY || "").trim();
   if (resendKey) {
     try {
       const payload = { from: fromAddress, to: [recipient], subject, text, html };
@@ -327,11 +402,12 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
     }
   }
 
+  // Option 4: Direct SMTP (works locally & on paid servers; Render free tier blocks ports 465/587)
   const transporter = getEmailTransporter();
   if (!transporter) {
     return {
       status: "skipped",
-      reason: "Configure SMTP_USER/SMTP_PASS (or GMAIL_USER/GMAIL_APP_PASSWORD or RESEND_API_KEY) on the server",
+      reason: "Configure BREVO_API_KEY, GMAIL_WEBHOOK_URL, RESEND_API_KEY, or SMTP_USER/SMTP_PASS",
     };
   }
 
@@ -350,10 +426,18 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
           return { status: "sent", provider: "smtp-587" };
         }
       } catch (fallbackErr) {
-        return { status: "failed", provider: "smtp", error: fallbackErr.message };
+        const msg = String(fallbackErr.message || err.message || "SMTP connection failed");
+        const hint = /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH/i.test(msg)
+          ? `${msg} (Note: Render free tier blocks outbound SMTP ports 465/587 — set GMAIL_WEBHOOK_URL or BREVO_API_KEY on port 443)`
+          : msg;
+        return { status: "failed", provider: "smtp", error: hint };
       }
     }
-    return { status: "failed", provider: "smtp", error: err.message };
+    const msg = String(err.message || "SMTP connection failed");
+    const hint = /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH/i.test(msg)
+      ? `${msg} (Note: Render free tier blocks outbound SMTP ports 465/587 — set GMAIL_WEBHOOK_URL or BREVO_API_KEY on port 443)`
+      : msg;
+    return { status: "failed", provider: "smtp", error: hint };
   }
 }
 
@@ -527,6 +611,9 @@ export async function notifyOrderCreated(order, options = {}) {
     links: {
       adminWhatsappUrl: content.adminWhatsappUrl,
       clientWhatsappUrl: content.clientWhatsappUrl,
+      adminMailtoUrl: adminEmail
+        ? `mailto:${adminEmail}?subject=${encodeURIComponent(content.adminSubject)}&body=${encodeURIComponent(content.adminText)}`
+        : "",
     },
   };
 }
