@@ -24,6 +24,11 @@ import Order from "./models/Order.js";
 import VisitRequest from "./models/VisitRequest.js";
 import { validateVisitRequestPayload } from "./utils/visitValidation.js";
 import {
+  DELIVERY_PINCODES,
+  DELIVERY_RESTRICTION_MESSAGE,
+  validateOrderDeliveryPincode,
+} from "./utils/deliveryValidation.js";
+import {
   buildOrderNotificationContent,
   getEmailProviderName,
   isEmailConfigured,
@@ -439,7 +444,7 @@ const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 const calculateCouponDiscount = (code, subTotal) => {
   const normalized = String(code || "").trim().toUpperCase();
   if (!normalized || subTotal <= 0) return { code: "", discount: 0 };
-  if (normalized === "FIRST10" || normalized === "FESTIVE10") {
+  if (normalized === "FESTIVE10") {
     return { code: normalized, discount: Math.round(subTotal * 0.1) };
   }
   if (normalized === "ROYAL500" && subTotal >= 2000) {
@@ -868,8 +873,13 @@ app.get("/api/checkout/orders/:email", protect, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Orders - CREATE (with server-side product price, stock, quantity & coupon verification)
-app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, res) => {
+// ✅ Orders - CREATE (with server-side product price, stock, quantity, pincode & coupon verification)
+export const createOrderHandler = (deps = {}) => async (req, res) => {
+  const ProductModel = deps.ProductModel || Product;
+  const OrderModel = deps.OrderModel || Order;
+  const UserModel = deps.UserModel || User;
+  const notifyOrder = deps.notifyOrder || notifyOrderCreated;
+
   try {
     const { user, items = [], shippingAddress = {}, paymentMethod = "cod", couponCode = "" } = req.body;
     const customerEmail = (user?.email || req.user?.email || "").trim().toLowerCase();
@@ -883,9 +893,22 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
       return res.status(400).json({ error: "Complete shipping address is required" });
     }
 
+    const deliveryCheck = validateOrderDeliveryPincode(shippingAddress.pincode);
+    if (!deliveryCheck.ok) {
+      return res.status(400).json({
+        error: deliveryCheck.error,
+        allowedPincodes: DELIVERY_PINCODES,
+      });
+    }
+
+    const normalizedMethod = String(paymentMethod || "cod").trim().toLowerCase();
+    if (normalizedMethod === "upi") {
+      return res.status(400).json({ error: "UPI payment is disabled. Please use Cash on Delivery (COD)." });
+    }
+
     const validIds = items.map((i) => i.product || i._id).filter(isValidObjectId);
     const dbProducts = validIds.length
-      ? await Product.find({ _id: { $in: validIds } }).select("_id name price inStock brand").lean()
+      ? await ProductModel.find({ _id: { $in: validIds } }).select("_id name price inStock brand").lean()
       : [];
     const productMap = new Map(dbProducts.map((p) => [String(p._id), p]));
 
@@ -918,13 +941,9 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
     const { code: appliedCoupon, discount: discountAmount } = calculateCouponDiscount(couponCode, subTotal);
     const totalAmount = Math.max(0, subTotal - discountAmount);
 
-    const normalizedMethod = String(paymentMethod || "cod").trim().toLowerCase();
-    if (normalizedMethod === "upi") {
-      return res.status(400).json({ error: "UPI payment is disabled. Please use Cash on Delivery (COD)." });
-    }
-
     const cleanShipping = {
       ...shippingAddress,
+      pincode: deliveryCheck.pincode,
       mapUrl:
         typeof shippingAddress.mapUrl === "string" && /^https?:\/\//i.test(shippingAddress.mapUrl.trim())
           ? shippingAddress.mapUrl.trim()
@@ -933,7 +952,7 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
             : "",
     };
 
-    const order = await Order.create({
+    const order = await OrderModel.create({
       user: { name: user?.name || shippingAddress.fullName, email: customerEmail },
       items: processedItems,
       shippingAddress: cleanShipping,
@@ -949,12 +968,12 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
 
-    const orderObj = order.toObject();
+    const orderObj = typeof order.toObject === "function" ? order.toObject() : order;
     const resolveAdminEmail = async () => {
-      const adminUser = await User.findOne({ role: "admin" }).select("email").lean();
+      const adminUser = await UserModel.findOne({ role: "admin" }).select("email").lean();
       return adminUser?.email || "";
     };
-    const notificationPromise = notifyOrderCreated(orderObj, { resolveAdminEmail })
+    const notificationPromise = notifyOrder(orderObj, { resolveAdminEmail })
       .then((summary) => {
         console.log("Order notifications:", JSON.stringify({ orderId: orderObj._id, email: summary.email, whatsapp: summary.whatsapp }));
         return summary;
@@ -977,9 +996,13 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
       new Promise((resolve) => setTimeout(() => resolve(timeoutFallback), 8000)),
     ]);
 
-    res.json({ ...orderObj, notifications: notifications || timeoutFallback });
-  } catch (err) { res.status(500).json({ error: err.message }); }
-});
+    return res.json({ ...orderObj, notifications: notifications || timeoutFallback });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+};
+
+app.post("/api/checkout/create-order", orderRateLimiter, protect, createOrderHandler());
 
 app.post("/api/admin/test-email", protect, adminOnly, async (_req, res) => {
   try {

@@ -1,3 +1,4 @@
+import express from "express";
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -14,6 +15,12 @@ import {
   sendEmailMessage,
 } from "../utils/orderNotifications.js";
 import { validateVisitRequestPayload } from "../utils/visitValidation.js";
+import {
+  DELIVERY_PINCODES,
+  DELIVERY_RESTRICTION_MESSAGE,
+  isDeliveryPincodeAllowed,
+  validateOrderDeliveryPincode,
+} from "../utils/deliveryValidation.js";
 
 const PORT = 5071;
 process.env.PORT = String(PORT);
@@ -128,7 +135,7 @@ test("builds escaped order notification payloads and dispatches client + admin n
       lat: 23.0225,
       lng: 72.5714,
     },
-    couponCode: "FIRST10",
+    couponCode: "FESTIVE10",
     discountAmount: 300,
     totalAmount: 2698,
   };
@@ -351,6 +358,137 @@ test("validates visit requests strictly and escapes admin visit emails", async (
     else process.env.GMAIL_WEBHOOK_URL = prevWebhook;
     if (prevRelay === undefined) delete process.env.EMAIL_RELAY_URL;
     else process.env.EMAIL_RELAY_URL = prevRelay;
+  }
+});
+
+test("restricts online orders to Vadnagar 384355, rejects FIRST10 coupon, and blocks 380001 on direct API call", async () => {
+  assert.deepEqual(DELIVERY_PINCODES, ["384355"]);
+  assert.equal(isDeliveryPincodeAllowed("384355"), true);
+  assert.equal(isDeliveryPincodeAllowed("380001"), false);
+  assert.equal(validateOrderDeliveryPincode("38435").ok, false);
+  assert.equal(validateOrderDeliveryPincode("380001").error, DELIVERY_RESTRICTION_MESSAGE);
+  assert.equal(validateOrderDeliveryPincode("384355").ok, true);
+
+  const { createOrderHandler } = await import(pathToFileURL(path.resolve("index.js")).href);
+  let orderCreateCount = 0;
+  let notifyCount = 0;
+  let savedOrderPayload = null;
+
+  const mockApp = express();
+  mockApp.use(express.json());
+  mockApp.post(
+    "/api/checkout/create-order",
+    (req, _res, next) => {
+      req.user = { email: "cust@example.com", role: "user" };
+      next();
+    },
+    createOrderHandler({
+      ProductModel: {
+        find: () => ({
+          select: () => ({
+            lean: async () => [
+              { _id: "67691234abcd5678ef901234", name: "Silk Kurta", price: 1499, inStock: true, brand: "Indian Garment" },
+            ],
+          }),
+        }),
+      },
+      OrderModel: {
+        create: async (doc) => {
+          orderCreateCount += 1;
+          savedOrderPayload = doc;
+          return {
+            _id: "67691234abcd5678ef909999",
+            ...doc,
+            toObject() {
+              return { _id: "67691234abcd5678ef909999", ...doc };
+            },
+          };
+        },
+      },
+      UserModel: {
+        findOne: () => ({ select: () => ({ lean: async () => ({ email: "admin@example.com" }) }) }),
+      },
+      notifyOrder: async () => {
+        notifyCount += 1;
+        return { email: { client: { status: "sent" }, admin: { status: "sent" } }, whatsapp: {} };
+      },
+    })
+  );
+
+  const server = http.createServer(mockApp);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Direct API call with blocked pincode 380001
+    const blockedRes = await fetch(`${baseUrl}/api/checkout/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: { name: "Aarav", email: "cust@example.com" },
+        items: [{ product: "67691234abcd5678ef901234", name: "Silk Kurta", price: 1499, quantity: 1 }],
+        shippingAddress: {
+          fullName: "Aarav",
+          phone: "9876543210",
+          line1: "CG Road",
+          city: "Ahmedabad",
+          pincode: "380001",
+        },
+      }),
+    });
+    const blockedJson = await blockedRes.json();
+    assert.equal(blockedRes.status, 400);
+    assert.equal(blockedJson.error, DELIVERY_RESTRICTION_MESSAGE);
+    assert.equal(orderCreateCount, 0);
+    assert.equal(notifyCount, 0);
+
+    // Direct API call with non-6-digit pincode
+    const shortPinRes = await fetch(`${baseUrl}/api/checkout/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: { name: "Aarav", email: "cust@example.com" },
+        items: [{ product: "67691234abcd5678ef901234", name: "Silk Kurta", price: 1499, quantity: 1 }],
+        shippingAddress: {
+          fullName: "Aarav",
+          phone: "9876543210",
+          line1: "Station Road",
+          city: "Vadnagar",
+          pincode: "38435",
+        },
+      }),
+    });
+    assert.equal(shortPinRes.status, 400);
+    assert.equal(orderCreateCount, 0);
+
+    // Direct API call with allowed Vadnagar pincode 384355 & removed FIRST10 coupon
+    const okRes = await fetch(`${baseUrl}/api/checkout/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: { name: "Aarav", email: "cust@example.com" },
+        items: [{ product: "67691234abcd5678ef901234", name: "Silk Kurta", price: 1499, quantity: 1 }],
+        shippingAddress: {
+          fullName: "Aarav",
+          phone: "9876543210",
+          line1: "Mator Bazar",
+          city: "Vadnagar",
+          pincode: "384355",
+        },
+        couponCode: "FIRST10",
+      }),
+    });
+    const okJson = await okRes.json();
+    assert.equal(okRes.status, 200);
+    assert.equal(orderCreateCount, 1);
+    assert.equal(notifyCount, 1);
+    assert.equal(savedOrderPayload.shippingAddress.pincode, "384355");
+    assert.equal(okJson.couponCode, "");
+    assert.equal(okJson.discountAmount, 0);
+    assert.equal(okJson.totalAmount, 1499);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 
