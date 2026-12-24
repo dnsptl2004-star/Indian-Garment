@@ -12,8 +12,6 @@ const productSchema = new mongoose.Schema(
     size: [{ type: String }],
     brand: { type: String, default: "" },
     fabric: { type: String, default: "" },
-    color: { type: String, default: "" },
-    occasion: { type: String, default: "" },
     inStock: { type: Boolean, default: true },
     ratings: { type: Number, default: 0 },
     reviews: { type: Number, default: 0 },

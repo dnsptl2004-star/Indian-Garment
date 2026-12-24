@@ -1,4 +1,4 @@
-export const ALLOWED_VISIT_CATEGORIES = ["Kurta", "Cord Set", "Shirt", "Sherwani"];
+export const ALLOWED_VISIT_CATEGORIES = ["Kurta", "Cord Set", "Shirt"];
 
 export function normalizeIndianMobile(raw) {
   let digits = String(raw || "").replace(/\D/g, "");
@@ -61,7 +61,7 @@ export function validateVisitRequestPayload(body = {}, now = new Date()) {
   const rawCategory = String(body.category || "").trim().toLowerCase();
   const matchedCategory = ALLOWED_VISIT_CATEGORIES.find((c) => c.toLowerCase() === rawCategory);
   if (!matchedCategory) {
-    return { error: "Please choose a category: Kurta, Cord Set, Shirt, or Sherwani" };
+    return { error: "Please choose a category: Kurta, Cord Set, or Shirt" };
   }
 
   const productName = String(body.productName || "").trim();

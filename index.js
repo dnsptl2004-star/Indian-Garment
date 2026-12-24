@@ -269,8 +269,6 @@ const loadRawProducts = async () => {
           brand: 1,
           fabric: 1,
           platform: 1,
-          color: 1,
-          occasion: 1,
           genre: 1,
           inStock: 1,
           ratings: 1,
@@ -759,7 +757,10 @@ app.get("/api/admin/products", protect, adminOnly, async (req, res) => {
 
 app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
-    const product = await Product.create(req.body);
+    const createData = { ...req.body };
+    delete createData.color;
+    delete createData.occasion;
+    const product = await Product.create(createData);
     rawProductsCache = null;
     await cacheProductImage(product._id, product.img, product.updatedAt);
     invalidateCache("products");
@@ -773,6 +774,8 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid product ID" });
     const updateData = { ...req.body };
+    delete updateData.color;
+    delete updateData.occasion;
     if (typeof updateData.img === "string" && updateData.img.includes(`/api/products/${req.params.id}/image`)) {
       delete updateData.img;
     }
