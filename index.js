@@ -441,17 +441,7 @@ const isOwnerOrAdmin = (req, email) => {
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
-const calculateCouponDiscount = (code, subTotal) => {
-  const normalized = String(code || "").trim().toUpperCase();
-  if (!normalized || subTotal <= 0) return { code: "", discount: 0 };
-  if (normalized === "FESTIVE10") {
-    return { code: normalized, discount: Math.round(subTotal * 0.1) };
-  }
-  if (normalized === "ROYAL500" && subTotal >= 2000) {
-    return { code: normalized, discount: 500 };
-  }
-  return { code: "", discount: 0 };
-};
+const calculateCouponDiscount = () => ({ code: "", discount: 0 });
 
 
 const PORT = process.env.PORT || 5000;

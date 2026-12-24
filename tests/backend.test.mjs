@@ -361,7 +361,7 @@ test("validates visit requests strictly and escapes admin visit emails", async (
   }
 });
 
-test("restricts online orders to Vadnagar 384355, rejects FIRST10 coupon, and blocks 380001 on direct API call", async () => {
+test("restricts online orders to Vadnagar 384355, disables promo coupons, and blocks 380001 on direct API call", async () => {
   assert.deepEqual(DELIVERY_PINCODES, ["384355"]);
   assert.equal(isDeliveryPincodeAllowed("384355"), true);
   assert.equal(isDeliveryPincodeAllowed("380001"), false);
