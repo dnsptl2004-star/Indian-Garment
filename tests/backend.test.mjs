@@ -153,6 +153,10 @@ test("builds escaped order notification payloads and dispatches client + admin n
       calls.filter((c) => c.url.includes("resend")).map((c) => c.body.to[0]).sort(),
       ["customer@example.com", "storeadmin@example.com"]
     );
+    const adminMailCall = calls.find(
+      (c) => c.url.includes("resend") && c.body.to[0] === "storeadmin@example.com"
+    );
+    assert.equal(adminMailCall?.body?.reply_to, "customer@example.com");
     assert.deepEqual(
       calls.filter((c) => c.url.includes("/wa")).map((c) => c.body.digits).sort(),
       ["917778952523", "919876543210"]

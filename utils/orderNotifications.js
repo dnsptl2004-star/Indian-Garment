@@ -205,10 +205,24 @@ export function buildOrderNotificationContent(order = {}, config = {}) {
      <p style="margin:6px 0 0;font-size:13px;color:#57534e;">Need help? WhatsApp or Call +${escapeHtml(adminDigits)}.</p>`
   );
 
+  const clientWaHref = clientDigits
+    ? `https://wa.me/${clientDigits}?text=${encodeURIComponent(`Namaste ${customerName}, regarding your ${storeName} Order #${orderRef}`)}`
+    : "";
+
   const adminHtml = wrapEmailHtml(
     `New Customer Order Alert (#${orderRef})`,
     `<p style="margin:0 0 8px;">A new order <strong>#${escapeHtml(orderRef)}</strong> was placed.</p>
-     <p style="margin:0;font-size:14px;"><strong>Customer:</strong> ${escapeHtml(customerName)} (${escapeHtml(clientEmail || "-")}) • <strong>Phone:</strong> ${escapeHtml(shipping.phone || "-")}</p>`
+     <p style="margin:0 0 4px;font-size:14px;"><strong>Customer:</strong> ${escapeHtml(customerName)}</p>
+     <p style="margin:0 0 4px;font-size:14px;"><strong>Client Gmail / Email:</strong> ${
+       clientEmail
+         ? `<a href="mailto:${escapeHtml(clientEmail)}" style="color:#800020;font-weight:700;">${escapeHtml(clientEmail)}</a>`
+         : "-"
+     }</p>
+     <p style="margin:0;font-size:14px;"><strong>Client Phone / WhatsApp:</strong> ${escapeHtml(shipping.phone || "-")}${
+       clientWaHref
+         ? ` — <a href="${escapeHtml(clientWaHref)}" style="color:#15803d;font-weight:700;">Chat on WhatsApp</a>`
+         : ""
+     }</p>`
   );
 
   return {
@@ -217,7 +231,7 @@ export function buildOrderNotificationContent(order = {}, config = {}) {
     clientDigits,
     adminDigits,
     clientSubject: `${storeName} Order Confirmed (#${orderRef})`,
-    adminSubject: `[New Order #${orderRef}] ${customerName} — ${formatInr(totalAmount)}`,
+    adminSubject: `[New Order #${orderRef}] ${customerName}${clientEmail ? ` (${clientEmail})` : ""} — ${formatInr(totalAmount)}`,
     clientText,
     adminText,
     clientHtml,
@@ -232,15 +246,34 @@ export function buildOrderNotificationContent(order = {}, config = {}) {
 let cachedTransporter = null;
 let cachedTransportKey = "";
 
-function getEmailTransporter() {
-  const user = (process.env.SMTP_USER || process.env.EMAIL_USER || "").trim();
-  const pass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || "").trim();
+function resolveSmtpConfig() {
+  const user = (process.env.SMTP_USER || process.env.EMAIL_USER || process.env.GMAIL_USER || "").trim();
+  const rawPass = (
+    process.env.SMTP_PASS ||
+    process.env.EMAIL_PASS ||
+    process.env.GMAIL_APP_PASSWORD ||
+    ""
+  ).trim();
   const host = (process.env.SMTP_HOST || (user ? "smtp.gmail.com" : "")).trim();
+  // Gmail App Passwords are often copied with spaces every 4 characters
+  const pass = host.includes("gmail") ? rawPass.replace(/\s+/g, "") : rawPass;
   const port = Number(process.env.SMTP_PORT || 465);
+  return { host, port, user, pass };
+}
+
+export function isEmailConfigured() {
+  if ((process.env.RESEND_API_KEY || "").trim()) return true;
+  const { host, user, pass } = resolveSmtpConfig();
+  return Boolean(host && user && pass);
+}
+
+function getEmailTransporter(portOverride) {
+  const { host, port: configuredPort, user, pass } = resolveSmtpConfig();
+  const port = portOverride || configuredPort;
 
   if (!host || !user || !pass) return null;
 
-  const key = `${host}:${port}:${user}`;
+  const key = `${host}:${port}:${user}:${pass.length}`;
   if (cachedTransporter && cachedTransportKey === key) return cachedTransporter;
 
   cachedTransporter = nodemailer.createTransport({
@@ -256,30 +289,33 @@ function getEmailTransporter() {
   return cachedTransporter;
 }
 
-export async function sendEmailMessage({ to, subject, text, html }) {
+export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
   const recipient = String(to || "").trim();
   if (!recipient) {
     return { status: "skipped", reason: "Missing recipient email" };
   }
 
+  const cleanReplyTo = String(replyTo || "").trim();
   const resendKey = (process.env.RESEND_API_KEY || "").trim();
+  const { host, port, user } = resolveSmtpConfig();
   const fromAddress = (
     process.env.EMAIL_FROM ||
     process.env.SMTP_FROM ||
-    process.env.SMTP_USER ||
-    process.env.EMAIL_USER ||
+    user ||
     "Indian Garment <onboarding@resend.dev>"
   ).trim();
 
   if (resendKey) {
     try {
+      const payload = { from: fromAddress, to: [recipient], subject, text, html };
+      if (cleanReplyTo) payload.reply_to = cleanReplyTo;
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${resendKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ from: fromAddress, to: [recipient], subject, text, html }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const errBody = await res.text();
@@ -295,14 +331,28 @@ export async function sendEmailMessage({ to, subject, text, html }) {
   if (!transporter) {
     return {
       status: "skipped",
-      reason: "Configure SMTP_USER/SMTP_PASS (or RESEND_API_KEY) on the server to enable automatic emails",
+      reason: "Configure SMTP_USER/SMTP_PASS (or GMAIL_USER/GMAIL_APP_PASSWORD or RESEND_API_KEY) on the server",
     };
   }
 
+  const mailOptions = { from: fromAddress, to: recipient, subject, text, html };
+  if (cleanReplyTo) mailOptions.replyTo = cleanReplyTo;
+
   try {
-    await transporter.sendMail({ from: fromAddress, to: recipient, subject, text, html });
+    await transporter.sendMail(mailOptions);
     return { status: "sent", provider: "smtp" };
   } catch (err) {
+    if (host.includes("gmail") && port === 465) {
+      try {
+        const fallbackTransporter = getEmailTransporter(587);
+        if (fallbackTransporter) {
+          await fallbackTransporter.sendMail(mailOptions);
+          return { status: "sent", provider: "smtp-587" };
+        }
+      } catch (fallbackErr) {
+        return { status: "failed", provider: "smtp", error: fallbackErr.message };
+      }
+    }
     return { status: "failed", provider: "smtp", error: err.message };
   }
 }
@@ -426,6 +476,7 @@ export async function notifyOrderCreated(order, options = {}) {
     process.env.STORE_ADMIN_EMAIL ||
     process.env.SMTP_USER ||
     process.env.EMAIL_USER ||
+    process.env.GMAIL_USER ||
     DEFAULT_ADMIN_EMAIL
   )
     .trim()
@@ -447,12 +498,14 @@ export async function notifyOrderCreated(order, options = {}) {
       subject: content.clientSubject,
       text: content.clientText,
       html: content.clientHtml,
+      replyTo: adminEmail,
     }),
     sendEmailMessage({
       to: adminEmail,
       subject: content.adminSubject,
       text: content.adminText,
       html: content.adminHtml,
+      replyTo: content.clientEmail,
     }),
     sendWhatsAppMessage({
       toDigits: content.clientDigits,

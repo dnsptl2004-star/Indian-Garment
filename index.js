@@ -21,7 +21,11 @@ import User from "./models/User.js";
 import Product from "./models/Product.js";
 import Address from "./models/Address.js";
 import Order from "./models/Order.js";
-import { buildOrderNotificationContent, notifyOrderCreated } from "./utils/orderNotifications.js";
+import {
+  buildOrderNotificationContent,
+  isEmailConfigured,
+  notifyOrderCreated,
+} from "./utils/orderNotifications.js";
 
 dotenv.config();
 
@@ -480,7 +484,11 @@ app.get("/", (req, res) => {
 });
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: "ok",
+    emailConfigured: isEmailConfigured(),
+    timestamp: new Date().toISOString(),
+  });
 });
 
 app.get("/warmup", async (req, res) => {
@@ -929,7 +937,7 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
     };
     const notifications = await Promise.race([
       notificationPromise,
-      new Promise((resolve) => setTimeout(() => resolve(timeoutFallback), 3500)),
+      new Promise((resolve) => setTimeout(() => resolve(timeoutFallback), 6000)),
     ]);
 
     res.json({ ...orderObj, notifications: notifications || timeoutFallback });
