@@ -26,6 +26,7 @@ import {
   getEmailProviderName,
   isEmailConfigured,
   notifyOrderCreated,
+  resolveAdminEmails,
   sendEmailMessage,
 } from "./utils/orderNotifications.js";
 
@@ -949,19 +950,14 @@ app.post("/api/checkout/create-order", orderRateLimiter, protect, async (req, re
 
 app.post("/api/admin/test-email", protect, adminOnly, async (_req, res) => {
   try {
-    const target = (
-      process.env.ADMIN_EMAIL ||
-      process.env.STORE_ADMIN_EMAIL ||
-      process.env.SMTP_USER ||
-      process.env.GMAIL_USER ||
-      "dnsptl2004@gmail.com"
-    ).trim();
+    const targets = resolveAdminEmails();
+    const target = targets.join(", ");
     const result = await sendEmailMessage({
-      to: target,
+      to: targets,
       subject: "Indian Garment — Store Admin Email Diagnostic",
       text: `Live email test from Indian Garment backend at ${new Date().toISOString()}.`,
     });
-    res.json({ target, emailConfigured: isEmailConfigured(), result });
+    res.json({ target, targets, emailConfigured: isEmailConfigured(), result });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

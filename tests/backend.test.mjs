@@ -5,9 +5,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   isEmailConfigured,
+  normalizeEmailList,
   normalizeWhatsAppPhone,
   buildOrderNotificationContent,
   notifyOrderCreated,
+  resolveAdminEmails,
   sendEmailMessage,
 } from "../utils/orderNotifications.js";
 
@@ -99,7 +101,12 @@ test("Indian Garment backend security, headers, validation & auth guards", async
 test("builds escaped order notification payloads and dispatches client + admin notifications", async () => {
   assert.equal(normalizeWhatsAppPhone("9876543210"), "919876543210");
   assert.equal(normalizeWhatsAppPhone("09876543210"), "919876543210");
-  assert.equal(normalizeWhatsAppPhone("+91 77789 52523"), "917778952523");
+  assert.equal(normalizeWhatsAppPhone("+91 88663 98458"), "918866398458");
+  assert.deepEqual(normalizeEmailList("dnsptl2004@gmail.com, parth1821995@gmail.com"), [
+    "dnsptl2004@gmail.com",
+    "parth1821995@gmail.com",
+  ]);
+  assert.deepEqual(resolveAdminEmails(), ["dnsptl2004@gmail.com", "parth1821995@gmail.com"]);
 
   const sampleOrder = {
     _id: "67691234abcd5678ef901234",
@@ -121,16 +128,16 @@ test("builds escaped order notification payloads and dispatches client + admin n
   };
 
   const content = buildOrderNotificationContent(sampleOrder, {
-    adminWhatsApp: "7778952523",
+    adminWhatsApp: "8866398458",
   });
   assert.equal(content.orderRef, "EF901234");
   assert.equal(content.clientDigits, "919876543210");
-  assert.equal(content.adminDigits, "917778952523");
+  assert.equal(content.adminDigits, "918866398458");
   assert.match(content.clientSubject, /EF901234/);
   assert.match(content.adminSubject, /Dhruv Patel/);
   assert.ok(!content.clientHtml.includes("<Royal>"));
   assert.ok(content.clientHtml.includes("&lt;Royal&gt;"));
-  assert.ok(content.adminWhatsappUrl.startsWith("https://wa.me/917778952523?text="));
+  assert.ok(content.adminWhatsappUrl.startsWith("https://wa.me/918866398458?text="));
   assert.ok(content.clientWhatsappUrl.startsWith("https://wa.me/919876543210?text="));
 
   const prevWebhook = process.env.WHATSAPP_WEBHOOK_URL;
@@ -151,23 +158,25 @@ test("builds escaped order notification payloads and dispatches client + admin n
   };
 
   try {
-    const result = await notifyOrderCreated(sampleOrder, { adminEmail: "storeadmin@example.com" });
+    const result = await notifyOrderCreated(sampleOrder, {
+      adminEmail: "dnsptl2004@gmail.com,parth1821995@gmail.com",
+    });
     assert.equal(result.email.client.status, "sent");
     assert.equal(result.email.admin.status, "sent");
     assert.equal(result.whatsapp.client.status, "sent");
     assert.equal(result.whatsapp.admin.status, "sent");
     assert.equal(calls.length, 4);
     assert.deepEqual(
-      calls.filter((c) => c.url.includes("resend")).map((c) => c.body.to[0]).sort(),
-      ["customer@example.com", "storeadmin@example.com"]
+      calls.filter((c) => c.url.includes("resend")).flatMap((c) => c.body.to).sort(),
+      ["customer@example.com", "dnsptl2004@gmail.com", "parth1821995@gmail.com"]
     );
     const adminMailCall = calls.find(
-      (c) => c.url.includes("resend") && c.body.to[0] === "storeadmin@example.com"
+      (c) => c.url.includes("resend") && c.body.to.includes("parth1821995@gmail.com")
     );
     assert.equal(adminMailCall?.body?.reply_to, "customer@example.com");
     assert.deepEqual(
       calls.filter((c) => c.url.includes("/wa")).map((c) => c.body.digits).sort(),
-      ["917778952523", "919876543210"]
+      ["918866398458", "919876543210"]
     );
   } finally {
     globalThis.fetch = prevFetch;

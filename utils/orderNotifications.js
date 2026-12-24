@@ -1,8 +1,43 @@
 import nodemailer from "nodemailer";
 
 const DEFAULT_STORE_NAME = "Indian Garment";
-const DEFAULT_ADMIN_EMAIL = "dnsptl2004@gmail.com";
-const DEFAULT_STORE_WHATSAPP = "917778952523";
+const DEFAULT_ADMIN_EMAILS = ["dnsptl2004@gmail.com", "parth1821995@gmail.com"];
+const DEFAULT_ADMIN_EMAIL = DEFAULT_ADMIN_EMAILS.join(",");
+const DEFAULT_STORE_WHATSAPP = "918866398458";
+
+export function normalizeEmailList(raw) {
+  const items = Array.isArray(raw) ? raw : String(raw || "").split(/[,;\n]+/);
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    const clean = String(item || "").trim().toLowerCase();
+    if (clean && clean.includes("@") && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function resolveAdminEmails(explicitAdminEmail) {
+  const primaryList = normalizeEmailList(
+    explicitAdminEmail ||
+      process.env.ADMIN_EMAIL ||
+      process.env.STORE_ADMIN_EMAIL ||
+      process.env.SMTP_USER ||
+      process.env.EMAIL_USER ||
+      process.env.GMAIL_USER ||
+      DEFAULT_ADMIN_EMAIL
+  );
+  if (explicitAdminEmail) return primaryList;
+  const extraList = normalizeEmailList(process.env.ADMIN_EMAILS || process.env.SECOND_ADMIN_EMAIL || "");
+  const merged = normalizeEmailList([
+    ...primaryList,
+    ...extraList,
+    ...(primaryList.includes("dnsptl2004@gmail.com") ? ["parth1821995@gmail.com"] : []),
+  ]);
+  return merged.length ? merged : [...DEFAULT_ADMIN_EMAILS];
+}
 
 export function normalizeWhatsAppPhone(raw, defaultCountryCode = "91") {
   const digits = String(raw || "").replace(/\D/g, "");
@@ -337,18 +372,19 @@ function getEmailTransporter(portOverride) {
 }
 
 export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
-  const recipient = String(to || "").trim();
-  if (!recipient) {
+  const recipients = normalizeEmailList(to);
+  if (!recipients.length) {
     return { status: "skipped", reason: "Missing recipient email" };
   }
+  const recipient = recipients.join(", ");
 
   const cleanReplyTo = String(replyTo || "").trim();
   const { host, port, user } = resolveSmtpConfig();
   const senderEmail = (
     process.env.EMAIL_FROM_ADDRESS ||
     user ||
-    process.env.ADMIN_EMAIL ||
-    DEFAULT_ADMIN_EMAIL
+    resolveAdminEmails()[0] ||
+    "dnsptl2004@gmail.com"
   ).trim();
   const fromAddress = (
     process.env.EMAIL_FROM ||
@@ -363,7 +399,7 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
     try {
       const brevoPayload = {
         sender: { name: process.env.STORE_NAME || DEFAULT_STORE_NAME, email: senderEmail },
-        to: [{ email: recipient }],
+        to: recipients.map((email) => ({ email })),
         subject,
         textContent: text,
         htmlContent: html || undefined,
@@ -427,7 +463,7 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
   const resendKey = (process.env.RESEND_API_KEY || "").trim();
   if (resendKey) {
     try {
-      const payload = { from: fromAddress, to: [recipient], subject, text, html };
+      const payload = { from: fromAddress, to: recipients, subject, text, html };
       if (cleanReplyTo) payload.reply_to = cleanReplyTo;
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -599,25 +635,16 @@ export async function sendWhatsAppMessage({ toDigits, text, recipientRole, order
 }
 
 export async function notifyOrderCreated(order, options = {}) {
-  let adminEmail = (
-    options.adminEmail ||
-    process.env.ADMIN_EMAIL ||
-    process.env.STORE_ADMIN_EMAIL ||
-    process.env.SMTP_USER ||
-    process.env.EMAIL_USER ||
-    process.env.GMAIL_USER ||
-    DEFAULT_ADMIN_EMAIL
-  )
-    .trim()
-    .toLowerCase();
+  let adminEmails = resolveAdminEmails(options.adminEmail);
 
-  if (!adminEmail && typeof options.resolveAdminEmail === "function") {
+  if (!adminEmails.length && typeof options.resolveAdminEmail === "function") {
     try {
-      adminEmail = String((await options.resolveAdminEmail()) || "").trim().toLowerCase();
+      adminEmails = normalizeEmailList(await options.resolveAdminEmail());
     } catch {
-      adminEmail = DEFAULT_ADMIN_EMAIL;
+      adminEmails = [...DEFAULT_ADMIN_EMAILS];
     }
   }
+  const adminEmailHeader = adminEmails.join(",");
 
   const content = buildOrderNotificationContent(order, options);
 
@@ -627,10 +654,10 @@ export async function notifyOrderCreated(order, options = {}) {
       subject: content.clientSubject,
       text: content.clientText,
       html: content.clientHtml,
-      replyTo: adminEmail,
+      replyTo: adminEmails[0] || "",
     }),
     sendEmailMessage({
-      to: adminEmail,
+      to: adminEmails,
       subject: content.adminSubject,
       text: content.adminText,
       html: content.adminHtml,
@@ -656,8 +683,8 @@ export async function notifyOrderCreated(order, options = {}) {
     links: {
       adminWhatsappUrl: content.adminWhatsappUrl,
       clientWhatsappUrl: content.clientWhatsappUrl,
-      adminMailtoUrl: adminEmail
-        ? `mailto:${adminEmail}?subject=${encodeURIComponent(content.adminSubject)}&body=${encodeURIComponent(content.adminText)}`
+      adminMailtoUrl: adminEmailHeader
+        ? `mailto:${adminEmailHeader}?subject=${encodeURIComponent(content.adminSubject)}&body=${encodeURIComponent(content.adminText)}`
         : "",
     },
   };
