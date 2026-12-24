@@ -135,8 +135,12 @@ test("builds escaped order notification payloads and dispatches client + admin n
 
   const prevWebhook = process.env.WHATSAPP_WEBHOOK_URL;
   const prevResend = process.env.RESEND_API_KEY;
+  const prevBrevoInit = process.env.BREVO_API_KEY;
+  const prevGmailInit = process.env.GMAIL_WEBHOOK_URL;
   const prevFetch = globalThis.fetch;
   const calls = [];
+  delete process.env.BREVO_API_KEY;
+  delete process.env.GMAIL_WEBHOOK_URL;
   process.env.WHATSAPP_WEBHOOK_URL = "https://example.invalid/wa";
   process.env.RESEND_API_KEY = "re_test_mock";
   globalThis.fetch = async (url, init) => {
@@ -169,6 +173,10 @@ test("builds escaped order notification payloads and dispatches client + admin n
     else process.env.WHATSAPP_WEBHOOK_URL = prevWebhook;
     if (prevResend === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = prevResend;
+    if (prevBrevoInit === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = prevBrevoInit;
+    if (prevGmailInit === undefined) delete process.env.GMAIL_WEBHOOK_URL;
+    else process.env.GMAIL_WEBHOOK_URL = prevGmailInit;
   }
 
   // Verify HTTPS Brevo and Google Apps Script Gmail webhook providers

@@ -23,6 +23,7 @@ import Address from "./models/Address.js";
 import Order from "./models/Order.js";
 import {
   buildOrderNotificationContent,
+  getEmailProviderName,
   isEmailConfigured,
   notifyOrderCreated,
   sendEmailMessage,
@@ -488,6 +489,7 @@ app.get("/health", (req, res) => {
   res.status(200).json({
     status: "ok",
     emailConfigured: isEmailConfigured(),
+    emailProvider: getEmailProviderName(),
     timestamp: new Date().toISOString(),
   });
 });

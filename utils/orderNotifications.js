@@ -261,12 +261,16 @@ function resolveSmtpConfig() {
   return { host, port, user, pass };
 }
 
-export function isEmailConfigured() {
-  if ((process.env.BREVO_API_KEY || "").trim()) return true;
-  if ((process.env.GMAIL_WEBHOOK_URL || "").trim()) return true;
-  if ((process.env.RESEND_API_KEY || "").trim()) return true;
+export function getEmailProviderName() {
+  if ((process.env.BREVO_API_KEY || "").trim()) return "brevo";
+  if ((process.env.GMAIL_WEBHOOK_URL || "").trim()) return "gmail-webhook";
+  if ((process.env.RESEND_API_KEY || "").trim()) return "resend";
   const { host, user, pass } = resolveSmtpConfig();
-  return Boolean(host && user && pass);
+  return host && user && pass ? "smtp" : "none";
+}
+
+export function isEmailConfigured() {
+  return getEmailProviderName() !== "none";
 }
 
 function getEmailTransporter(portOverride) {
