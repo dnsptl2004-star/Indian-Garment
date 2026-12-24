@@ -264,6 +264,7 @@ function resolveSmtpConfig() {
 export function getEmailProviderName() {
   if ((process.env.BREVO_API_KEY || "").trim()) return "brevo";
   if ((process.env.GMAIL_WEBHOOK_URL || "").trim()) return "gmail-webhook";
+  if ((process.env.EMAIL_RELAY_URL || "").trim()) return "vercel-relay";
   if ((process.env.RESEND_API_KEY || "").trim()) return "resend";
   const { host, user, pass } = resolveSmtpConfig();
   return host && user && pass ? "smtp" : "none";
@@ -271,6 +272,44 @@ export function getEmailProviderName() {
 
 export function isEmailConfigured() {
   return getEmailProviderName() !== "none";
+}
+
+async function sendViaEmailWebhook(url, secret, { to, subject, text, html, replyTo }, providerName) {
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (secret) headers["x-relay-secret"] = secret;
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        secret: secret || undefined,
+        to,
+        subject,
+        text,
+        html,
+        replyTo: replyTo || undefined,
+      }),
+    });
+    const rawText = await res.text();
+    if (!res.ok) {
+      return { status: "failed", provider: providerName, error: rawText.slice(0, 200) || `HTTP ${res.status}` };
+    }
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed && parsed.ok === false) {
+        return {
+          status: "failed",
+          provider: providerName,
+          error: parsed.error || "Webhook returned ok:false",
+        };
+      }
+      return { status: "sent", provider: parsed?.provider || providerName };
+    } catch {
+      return { status: "sent", provider: providerName };
+    }
+  } catch (err) {
+    return { status: "failed", provider: providerName, error: err.message };
+  }
 }
 
 function getEmailTransporter(portOverride) {
@@ -349,37 +388,39 @@ export async function sendEmailMessage({ to, subject, text, html, replyTo }) {
     }
   }
 
-  // Option 2 (HTTPS port 443 — sends real Gmail from your Google account): Apps Script Webhook
+  const emailRelayUrl = (process.env.EMAIL_RELAY_URL || "").trim();
+  const emailRelaySecret = (process.env.EMAIL_RELAY_SECRET || process.env.RELAY_SECRET || "").trim();
+
+  // Option 2 (HTTPS port 443): Apps Script / Webhook, falling back to EMAIL_RELAY_URL if unauthorized/unavailable
   const gmailWebhookUrl = (process.env.GMAIL_WEBHOOK_URL || "").trim();
   if (gmailWebhookUrl) {
-    try {
-      const res = await fetch(gmailWebhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          secret: (process.env.GMAIL_WEBHOOK_SECRET || "").trim(),
-          to: recipient,
-          subject,
-          text,
-          html,
-          replyTo: cleanReplyTo || undefined,
-        }),
-      });
-      if (!res.ok) {
-        const errBody = await res.text();
-        return { status: "failed", provider: "gmail-webhook", error: errBody.slice(0, 200) };
-      }
-      const rawText = await res.text();
-      try {
-        const parsed = JSON.parse(rawText);
-        if (parsed && parsed.ok === false) {
-          return { status: "failed", provider: "gmail-webhook", error: parsed.error || "Apps Script returned ok:false" };
-        }
-      } catch {}
-      return { status: "sent", provider: "gmail-webhook" };
-    } catch (err) {
-      return { status: "failed", provider: "gmail-webhook", error: err.message };
+    const webhookSecret = (process.env.GMAIL_WEBHOOK_SECRET || emailRelaySecret || "").trim();
+    const webhookRes = await sendViaEmailWebhook(
+      gmailWebhookUrl,
+      webhookSecret,
+      { to: recipient, subject, text, html, replyTo: cleanReplyTo },
+      "gmail-webhook"
+    );
+    if (webhookRes.status === "sent") return webhookRes;
+    if (emailRelayUrl && emailRelayUrl !== gmailWebhookUrl) {
+      return sendViaEmailWebhook(
+        emailRelayUrl,
+        emailRelaySecret,
+        { to: recipient, subject, text, html, replyTo: cleanReplyTo },
+        "vercel-relay"
+      );
     }
+    return webhookRes;
+  }
+
+  // Option 2b (HTTPS port 443): Vercel SMTP Relay
+  if (emailRelayUrl) {
+    return sendViaEmailWebhook(
+      emailRelayUrl,
+      emailRelaySecret,
+      { to: recipient, subject, text, html, replyTo: cleanReplyTo },
+      "vercel-relay"
+    );
   }
 
   // Option 3 (HTTPS port 443): Resend API

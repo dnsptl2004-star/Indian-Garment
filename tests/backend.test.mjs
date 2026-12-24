@@ -137,10 +137,12 @@ test("builds escaped order notification payloads and dispatches client + admin n
   const prevResend = process.env.RESEND_API_KEY;
   const prevBrevoInit = process.env.BREVO_API_KEY;
   const prevGmailInit = process.env.GMAIL_WEBHOOK_URL;
+  const prevRelayInit = process.env.EMAIL_RELAY_URL;
   const prevFetch = globalThis.fetch;
   const calls = [];
   delete process.env.BREVO_API_KEY;
   delete process.env.GMAIL_WEBHOOK_URL;
+  delete process.env.EMAIL_RELAY_URL;
   process.env.WHATSAPP_WEBHOOK_URL = "https://example.invalid/wa";
   process.env.RESEND_API_KEY = "re_test_mock";
   globalThis.fetch = async (url, init) => {
@@ -177,11 +179,14 @@ test("builds escaped order notification payloads and dispatches client + admin n
     else process.env.BREVO_API_KEY = prevBrevoInit;
     if (prevGmailInit === undefined) delete process.env.GMAIL_WEBHOOK_URL;
     else process.env.GMAIL_WEBHOOK_URL = prevGmailInit;
+    if (prevRelayInit === undefined) delete process.env.EMAIL_RELAY_URL;
+    else process.env.EMAIL_RELAY_URL = prevRelayInit;
   }
 
-  // Verify HTTPS Brevo and Google Apps Script Gmail webhook providers
+  // Verify HTTPS Brevo, Google Apps Script, and Vercel fallback relay providers
   const prevBrevo = process.env.BREVO_API_KEY;
   const prevGmailWebhook = process.env.GMAIL_WEBHOOK_URL;
+  const prevRelayUrl = process.env.EMAIL_RELAY_URL;
   const prevSmtpUser = process.env.SMTP_USER;
   const prevSmtpPass = process.env.SMTP_PASS;
   try {
@@ -197,12 +202,25 @@ test("builds escaped order notification payloads and dispatches client + admin n
     assert.equal(brevoRes.provider, "brevo");
 
     delete process.env.BREVO_API_KEY;
+    delete process.env.EMAIL_RELAY_URL;
     process.env.GMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/test/exec";
     assert.equal(isEmailConfigured(), true);
     globalThis.fetch = async () => ({ ok: true, text: async () => '{"ok":false,"error":"Quota exceeded"}' });
     const gasErr = await sendEmailMessage({ to: "customer@example.com", subject: "Test", text: "Hi" });
     assert.equal(gasErr.status, "failed");
     assert.equal(gasErr.provider, "gmail-webhook");
+
+    // Fallback to EMAIL_RELAY_URL if Apps Script returns 403
+    process.env.EMAIL_RELAY_URL = "https://client-ruddy-rho.vercel.app/api/send-order-email";
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("script.google.com")) {
+        return { ok: false, status: 403, text: async () => "<!DOCTYPE html>Forbidden" };
+      }
+      return { ok: true, text: async () => '{"ok":true,"provider":"vercel-smtp"}' };
+    };
+    const relayRes = await sendEmailMessage({ to: "customer@example.com", subject: "Test", text: "Hi" });
+    assert.equal(relayRes.status, "sent");
+    assert.equal(relayRes.provider, "vercel-smtp");
 
     globalThis.fetch = async () => ({ ok: true, text: async () => '{"ok":true}' });
     const gasOk = await sendEmailMessage({ to: "customer@example.com", subject: "Test", text: "Hi" });
@@ -214,6 +232,8 @@ test("builds escaped order notification payloads and dispatches client + admin n
     else process.env.BREVO_API_KEY = prevBrevo;
     if (prevGmailWebhook === undefined) delete process.env.GMAIL_WEBHOOK_URL;
     else process.env.GMAIL_WEBHOOK_URL = prevGmailWebhook;
+    if (prevRelayUrl === undefined) delete process.env.EMAIL_RELAY_URL;
+    else process.env.EMAIL_RELAY_URL = prevRelayUrl;
     if (prevSmtpUser === undefined) delete process.env.SMTP_USER;
     else process.env.SMTP_USER = prevSmtpUser;
     if (prevSmtpPass === undefined) delete process.env.SMTP_PASS;
