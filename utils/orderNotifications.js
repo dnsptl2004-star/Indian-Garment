@@ -689,3 +689,56 @@ export async function notifyOrderCreated(order, options = {}) {
     },
   };
 }
+
+export async function notifyVisitRequestCreated(visit = {}) {
+  const adminEmails = normalizeEmailList(
+    process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || process.env.STORE_ADMIN_EMAIL || ""
+  );
+  if (!adminEmails.length) {
+    return { status: "skipped", reason: "ADMIN_EMAILS is not configured on the server" };
+  }
+
+  const storeName = (process.env.STORE_NAME || DEFAULT_STORE_NAME).trim();
+  const safeName = escapeHtml(visit.name || "");
+  const safeMobile = escapeHtml(visit.mobile || "");
+  const safeDate = escapeHtml(visit.preferredDate || "");
+  const safeTime = escapeHtml(visit.preferredTime || "");
+  const safeCategory = escapeHtml(visit.category || "");
+  const safeProduct = escapeHtml(visit.productName || "");
+  const safeMessage = escapeHtml(visit.message || "");
+  const waDigits = normalizeWhatsAppPhone(visit.mobile || "");
+
+  const subject = `[Shop Visit Request] ${visit.name || "Customer"} — ${visit.category || "Garment"} (${visit.preferredDate || ""})`;
+  const text = [
+    `NEW SHOP VISIT REQUEST — ${storeName}`,
+    `Name: ${visit.name || "-"}`,
+    `Mobile: +91${visit.mobile || "-"}`,
+    `Preferred Date: ${visit.preferredDate || "-"}`,
+    `Preferred Time: ${visit.preferredTime || "-"}`,
+    `Category: ${visit.category || "-"}`,
+    visit.productName ? `Product to Try: ${visit.productName}` : "",
+    visit.message ? `Message: ${visit.message}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const html = `
+    <div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e7e5e4;border-radius:8px;overflow:hidden;background:#ffffff;color:#171717;">
+      <div style="background:#800020;color:#ffffff;padding:18px 24px;">
+        <h2 style="margin:0;font-size:20px;">${escapeHtml(storeName)}</h2>
+        <p style="margin:4px 0 0;font-size:13px;opacity:0.9;">New Shop Visit Request</p>
+      </div>
+      <div style="padding:20px 24px;font-size:14px;line-height:1.6;">
+        <p style="margin:0 0 8px;"><strong>Customer Name:</strong> ${safeName}</p>
+        <p style="margin:0 0 8px;"><strong>Mobile Number:</strong> <a href="tel:+91${safeMobile}" style="color:#800020;font-weight:700;">+91 ${safeMobile}</a>${
+          waDigits ? ` • <a href="https://wa.me/${escapeHtml(waDigits)}" style="color:#15803d;font-weight:700;">Chat on WhatsApp</a>` : ""
+        }</p>
+        <p style="margin:0 0 8px;"><strong>Preferred Date &amp; Time:</strong> ${safeDate} at ${safeTime}</p>
+        <p style="margin:0 0 8px;"><strong>Category:</strong> ${safeCategory}</p>
+        ${safeProduct ? `<p style="margin:0 0 8px;"><strong>Product to Try:</strong> ${safeProduct}</p>` : ""}
+        ${safeMessage ? `<div style="margin-top:12px;padding:12px;background:#faf9f6;border:1px solid #e7e5e4;border-radius:6px;"><strong>Message:</strong><br/>${safeMessage.replace(/\n/g, "<br/>")}</div>` : ""}
+      </div>
+    </div>`;
+
+  return sendEmailMessage({ to: adminEmails, subject, text, html });
+}

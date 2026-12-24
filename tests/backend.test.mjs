@@ -9,9 +9,11 @@ import {
   normalizeWhatsAppPhone,
   buildOrderNotificationContent,
   notifyOrderCreated,
+  notifyVisitRequestCreated,
   resolveAdminEmails,
   sendEmailMessage,
 } from "../utils/orderNotifications.js";
+import { validateVisitRequestPayload } from "../utils/visitValidation.js";
 
 const PORT = 5071;
 process.env.PORT = String(PORT);
@@ -247,6 +249,104 @@ test("builds escaped order notification payloads and dispatches client + admin n
     else process.env.SMTP_USER = prevSmtpUser;
     if (prevSmtpPass === undefined) delete process.env.SMTP_PASS;
     else process.env.SMTP_PASS = prevSmtpPass;
+  }
+});
+
+test("validates visit requests strictly and escapes admin visit emails", async () => {
+  assert.match(
+    validateVisitRequestPayload({
+      name: "Aarav",
+      mobile: "9876543210",
+      preferredDate: "2099-05-01",
+      preferredTime: "12:00 PM",
+      category: "Kurta",
+      website: "https://bot.example",
+    }).error,
+    /Invalid visit request/i
+  );
+
+  assert.match(
+    validateVisitRequestPayload({
+      name: "Aarav",
+      mobile: "12345",
+      preferredDate: "2099-05-01",
+      preferredTime: "12:00 PM",
+      category: "Kurta",
+    }).error,
+    /10-digit Indian mobile/i
+  );
+
+  assert.match(
+    validateVisitRequestPayload({
+      name: "Aarav",
+      mobile: "9876543210",
+      preferredDate: "2020-01-01",
+      preferredTime: "12:00 PM",
+      category: "Kurta",
+    }).error,
+    /in the past/i
+  );
+
+  assert.match(
+    validateVisitRequestPayload({
+      name: "Aarav",
+      mobile: "9876543210",
+      preferredDate: "2099-05-01",
+      preferredTime: "12:00 PM",
+      category: "Shoes",
+    }).error,
+    /category/i
+  );
+
+  const valid = validateVisitRequestPayload({
+    name: "Aarav Shah",
+    mobile: "+91 98765 43210",
+    preferredDate: "2099-05-01",
+    preferredTime: "04:00 PM",
+    category: "cord set",
+    productName: "Ivory Cord Set",
+    message: "Want M & L ready <script>alert(1)</script>",
+  });
+  assert.equal(valid.error, undefined);
+  assert.equal(valid.data.mobile, "9876543210");
+  assert.equal(valid.data.category, "Cord Set");
+
+  const prevAdmins = process.env.ADMIN_EMAILS;
+  const prevResend = process.env.RESEND_API_KEY;
+  const prevBrevo = process.env.BREVO_API_KEY;
+  const prevWebhook = process.env.GMAIL_WEBHOOK_URL;
+  const prevRelay = process.env.EMAIL_RELAY_URL;
+  const prevFetch = globalThis.fetch;
+  let captured = null;
+
+  process.env.ADMIN_EMAILS = "admin1@example.com,admin2@example.com";
+  delete process.env.BREVO_API_KEY;
+  delete process.env.GMAIL_WEBHOOK_URL;
+  delete process.env.EMAIL_RELAY_URL;
+  process.env.RESEND_API_KEY = "re_visit_mock";
+  globalThis.fetch = async (_url, init) => {
+    captured = JSON.parse(init.body);
+    return { ok: true, text: async () => "ok" };
+  };
+
+  try {
+    const mailRes = await notifyVisitRequestCreated(valid.data);
+    assert.equal(mailRes.status, "sent");
+    assert.deepEqual(captured.to, ["admin1@example.com", "admin2@example.com"]);
+    assert.ok(!captured.html.includes("<script>"));
+    assert.ok(captured.html.includes("&lt;script&gt;"));
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevAdmins === undefined) delete process.env.ADMIN_EMAILS;
+    else process.env.ADMIN_EMAILS = prevAdmins;
+    if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevResend;
+    if (prevBrevo === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = prevBrevo;
+    if (prevWebhook === undefined) delete process.env.GMAIL_WEBHOOK_URL;
+    else process.env.GMAIL_WEBHOOK_URL = prevWebhook;
+    if (prevRelay === undefined) delete process.env.EMAIL_RELAY_URL;
+    else process.env.EMAIL_RELAY_URL = prevRelay;
   }
 });
 

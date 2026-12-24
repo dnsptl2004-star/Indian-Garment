@@ -21,11 +21,14 @@ import User from "./models/User.js";
 import Product from "./models/Product.js";
 import Address from "./models/Address.js";
 import Order from "./models/Order.js";
+import VisitRequest from "./models/VisitRequest.js";
+import { validateVisitRequestPayload } from "./utils/visitValidation.js";
 import {
   buildOrderNotificationContent,
   getEmailProviderName,
   isEmailConfigured,
   notifyOrderCreated,
+  notifyVisitRequestCreated,
   resolveAdminEmails,
   sendEmailMessage,
 } from "./utils/orderNotifications.js";
@@ -95,6 +98,12 @@ const orderRateLimiter = createRateLimiter({
   windowMs: 10 * 60 * 1000,
   max: 20,
   message: "Too many order requests. Please wait a moment and try again.",
+});
+
+const visitRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Too many visit requests. Please wait a few minutes and try again.",
 });
 
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
@@ -987,7 +996,52 @@ app.delete("/api/checkout/orders/:id", protect, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Admin bootstrap - single round-trip loads summary, products, users, and orders together
+// ✅ Shop Visit Requests - Public booking with rate limit, honeypot & strict validation
+app.post("/api/visit-requests", visitRateLimiter, async (req, res) => {
+  try {
+    const validated = validateVisitRequestPayload(req.body);
+    if (validated.error) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const visitDoc = await VisitRequest.create(validated.data);
+    let emailSent = false;
+    let emailError = "";
+
+    try {
+      const emailRes = await Promise.race([
+        notifyVisitRequestCreated(visitDoc.toObject()),
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ status: "failed", error: "Email notification timed out" }), 6000)
+        ),
+      ]);
+      emailSent = emailRes?.status === "sent";
+      if (!emailSent) {
+        emailError = String(emailRes?.error || emailRes?.reason || "Email dispatch skipped").slice(0, 240);
+        console.error("Visit request email not sent:", emailError);
+      }
+    } catch (emailErr) {
+      emailError = String(emailErr?.message || "Email dispatch failed").slice(0, 240);
+      console.error("Visit request email error:", emailError);
+    }
+
+    await VisitRequest.findByIdAndUpdate(visitDoc._id, {
+      $set: { emailSent, emailError },
+    }).catch(() => {});
+
+    invalidateCache("admin-visit-requests");
+    res.json({
+      ok: true,
+      id: visitDoc._id,
+      emailSent,
+      visitRequest: { ...visitDoc.toObject(), emailSent, emailError },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ✅ Admin bootstrap - single round-trip loads summary, products, users, orders, and visit requests
 app.get("/api/admin/bootstrap", protect, adminOnly, async (req, res) => {
   try {
     const baseUrl = getRequestBaseUrl(req);
@@ -996,14 +1050,19 @@ app.get("/api/admin/bootstrap", protect, adminOnly, async (req, res) => {
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
 
     entry = await withInFlight(cacheKey, async () => {
-      const [summary, rawProducts, users, orders] = await Promise.all([
+      const [summary, rawProducts, users, orders, visitRequests] = await Promise.all([
         computeAdminSummary(),
         getRawProducts(),
         fetchAdminUsers(),
         fetchAdminOrders(),
+        VisitRequest.find().sort({ createdAt: -1 }).lean(),
       ]);
       const formattedProducts = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
-      return setCachedResponse(cacheKey, { summary, products: formattedProducts, users, orders }, USER_CACHE_TTL);
+      return setCachedResponse(
+        cacheKey,
+        { summary, products: formattedProducts, users, orders, visitRequests },
+        USER_CACHE_TTL
+      );
     });
     return sendCachedEntry(req, res, entry, { noStore: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -1114,6 +1173,45 @@ app.delete("/api/admin/orders/:id", protect, adminOnly, async (req, res) => {
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
     res.json({ message: "Order deleted", id: req.params.id });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.get("/api/admin/visit-requests", protect, adminOnly, async (req, res) => {
+  try {
+    let entry = getCachedResponse("admin-visit-requests");
+    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+
+    const requests = await VisitRequest.find().sort({ createdAt: -1 }).lean();
+    entry = setCachedResponse("admin-visit-requests", requests || [], USER_CACHE_TTL);
+    return sendCachedEntry(req, res, entry, { noStore: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.patch("/api/admin/visit-requests/:id/status", protect, adminOnly, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid visit request ID" });
+    const status = String(req.body?.status || "").trim().toLowerCase();
+    if (!["pending", "confirmed", "visited", "cancelled"].includes(status)) {
+      return res.status(400).json({ error: "Invalid visit status" });
+    }
+    const updated = await VisitRequest.findByIdAndUpdate(
+      req.params.id,
+      { $set: { status } },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ error: "Visit request not found" });
+    invalidateCache("admin-visit-requests");
+    res.json(updated);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete("/api/admin/visit-requests/:id", protect, adminOnly, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid visit request ID" });
+    const deleted = await VisitRequest.findByIdAndDelete(req.params.id).lean();
+    if (!deleted) return res.status(404).json({ error: "Visit request not found" });
+    invalidateCache("admin-visit-requests");
+    res.json({ message: "Visit request deleted", id: req.params.id });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
