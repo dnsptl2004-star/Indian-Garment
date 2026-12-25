@@ -40,7 +40,7 @@ export const SHOOTING_SHIRTING_TRANSLATIONS = {
       "Premium shooting suiting and crisp shirting fabric rolls neatly arranged at Indian Garment showroom",
     secondaryImageAlt:
       "Close-up of fine cotton and linen shirting fabric swatches and woven shooting cloth textures",
-    primaryCaption: "Unstitched Suiting & Trouser Fabrics",
+    primaryCaption: "Unstitched Shooting & Shirting Fabrics",
     secondaryCaption: "Fine Cotton & Linen Shirting Collection",
   },
   gu: {
@@ -74,7 +74,7 @@ export const SHOOTING_SHIRTING_TRANSLATIONS = {
       "ઇન્ડિયન ગારમેન્ટ દુકાનમાં ગોઠવેલા પ્રીમિયમ શૂટિંગ અને શર્ટિંગ કાપડના રોલ્સ",
     secondaryImageAlt:
       "ઉચ્ચ ગુણવત્તાવાળા કોટન અને લિનન શર્ટિંગ તેમજ શૂટિંગ કાપડની ડિઝાઇન",
-    primaryCaption: "શૂટિંગ અને ટ્રાઉઝર કાપડની શ્રેણી",
+    primaryCaption: "શૂટિંગ અને શર્ટિંગ કાપડની શ્રેણી",
     secondaryCaption: "કોટન અને લિનન શર્ટિંગ કલેક્શન",
   },
 };

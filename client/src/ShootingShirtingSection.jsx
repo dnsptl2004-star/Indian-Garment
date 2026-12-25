@@ -95,18 +95,6 @@ function ShootingShirtingSection({
             </div>
             <figcaption>{t.primaryCaption}</figcaption>
           </figure>
-
-          <figure className="ss-photo-card secondary">
-            <div className="ss-photo-wrap">
-              <img
-                src={`${publicBase}/catalog-img/6a50a68336726e232d24cbd4.webp`}
-                alt={t.secondaryImageAlt}
-                onError={handleImageFallback}
-                loading="eager"
-              />
-            </div>
-            <figcaption>{t.secondaryCaption}</figcaption>
-          </figure>
         </div>
 
         <div className="ss-content-col">
