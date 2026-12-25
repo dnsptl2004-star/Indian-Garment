@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import {
   FABRIC_LANGUAGE_STORAGE_KEY,
-  SHOOTING_SHIRTING_DIRECTIONS_URL,
   SHOOTING_SHIRTING_TRANSLATIONS,
 } from "./shootingShirtingContent";
 import { FALLBACK_GARMENT_IMAGE } from "./api";
@@ -126,47 +125,6 @@ function ShootingShirtingSection({
           </div>
 
           <p className="ss-supporting-text">{t.supportingText}</p>
-
-          <div className="ss-shop-card">
-            <h3>{t.shopInfoTitle}</h3>
-            <div className="ss-shop-meta">
-              <p>
-                <strong>{t.businessNameLabel}:</strong> {t.businessName}
-              </p>
-              <p>
-                <strong>{t.addressLabel}:</strong> {t.address}
-              </p>
-              <p>
-                <strong>{t.phoneLabel}:</strong>{" "}
-                <a href={`tel:${t.phone}`} className="ss-phone-link">
-                  {t.phone}
-                </a>
-              </p>
-            </div>
-
-            <div className="ss-shop-actions">
-              <button
-                type="button"
-                className="ss-action-btn visit"
-                onClick={() => {
-                  if (typeof onVisitShop === "function") onVisitShop();
-                }}
-              >
-                {t.visitBtn}
-              </button>
-              <a
-                href={SHOOTING_SHIRTING_DIRECTIONS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ss-action-btn directions"
-              >
-                {t.directionsBtn}
-              </a>
-              <a href={`tel:${t.phone}`} className="ss-action-btn call">
-                {t.callBtn}
-              </a>
-            </div>
-          </div>
         </div>
       </div>
     </section>

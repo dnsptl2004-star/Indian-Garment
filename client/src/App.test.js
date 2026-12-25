@@ -366,14 +366,7 @@ test("renders bilingual Shooting & Shirting Collection with instant EN/GU toggle
   expect(screen.getByText("Starting from ₹300 to ₹1,200")).toBeInTheDocument();
   expect(screen.getByText("Starting Price: ₹300")).toBeInTheDocument();
   expect(screen.getByText("Premium Collection: Up to ₹1,200")).toBeInTheDocument();
-  expect(
-    screen.getByText(/Manohar Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar – 384355, Gujarat\./i)
-  ).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Get Directions" })).toHaveAttribute(
-    "href",
-    expect.stringContaining("https://www.google.com/maps/search/?api=1&query=")
-  );
-  expect(screen.getByRole("link", { name: "Call Now" })).toHaveAttribute("href", "tel:+918866398458");
+  expect(screen.queryByRole("heading", { level: 3, name: "Shop Information" })).not.toBeInTheDocument();
 
   // Switch to Gujarati instantly without reload
   fireEvent.click(screen.getByRole("button", { name: "ગુજરાતી" }));
@@ -383,12 +376,7 @@ test("renders bilingual Shooting & Shirting Collection with instant EN/GU toggle
   expect(screen.getByText("માત્ર ₹300 થી ₹1,200 સુધી")).toBeInTheDocument();
   expect(screen.getByText("શરૂઆતની કિંમત: ₹300")).toBeInTheDocument();
   expect(screen.getByText("પ્રીમિયમ કલેક્શન: ₹1,200 સુધી")).toBeInTheDocument();
-  expect(screen.getByText("ઇન્ડિયન ગારમેન્ટ")).toBeInTheDocument();
-  expect(
-    screen.getByText(/મનોહર બજાર, વડનગર નાગરિક સહકારી બેંક પાસે, વડનગર – 384355, ગુજરાત\./i)
-  ).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "દિશા મેળવો" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "હમણાં ફોન કરો" })).toHaveAttribute("href", "tel:+918866398458");
+  expect(screen.getByRole("button", { name: "અમારી દુકાનની મુલાકાત લો" })).toBeInTheDocument();
   expect(localStorage.getItem("ig_fabric_lang_v1")).toBe("gu");
 
   // Navigate to Settings and back -> selected Gujarati language is remembered
