@@ -8,6 +8,7 @@ const productSchema = new mongoose.Schema(
     discountPrice: { type: Number, default: 0 },
     sku: { type: String, default: "" },
     img: { type: String, default: "https://via.placeholder.com/400x500" },
+    images: [{ type: String }],
     description: { type: String, default: "" },
     size: [{ type: String }],
     brand: { type: String, default: "" },

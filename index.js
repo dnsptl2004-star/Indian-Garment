@@ -151,7 +151,7 @@ const getRequestBaseUrl = (req) => {
   return host ? `${proto}://${host}` : "";
 };
 
-const cacheProductImage = async (productId, imgString, updatedAt) => {
+const buildCompressedImageEntry = async (imgString, updatedAt) => {
   if (typeof imgString !== "string" || !imgString.startsWith("data:image/")) return null;
   const match = imgString.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
   if (!match) return null;
@@ -173,9 +173,49 @@ const cacheProductImage = async (productId, imgString, updatedAt) => {
 
   const version = updatedAt ? new Date(updatedAt).getTime() : 1;
   const etag = `"${crypto.createHash("sha1").update(buffer).digest("hex")}"`;
-  const entry = { buffer, mimeType, etag, version };
-  imageCache.set(String(productId), entry);
+  return { buffer, mimeType, etag, version };
+};
+
+const clearProductImageCache = (productId) => {
+  const prefix = `${String(productId)}:`;
+  imageCache.delete(String(productId));
+  for (const key of imageCache.keys()) {
+    if (key.startsWith(prefix)) imageCache.delete(key);
+  }
+};
+
+const cacheProductImage = async (productId, imgString, updatedAt, index = 0) => {
+  const entry = await buildCompressedImageEntry(imgString, updatedAt);
+  if (!entry) return null;
+  const id = String(productId);
+  imageCache.set(`${id}:${index}`, entry);
+  if (index === 0) imageCache.set(id, entry);
   return entry;
+};
+
+const cacheProductImages = async (productId, img, images, updatedAt) => {
+  const list = [];
+  const rawList = Array.isArray(images) ? images : [];
+  if (img && typeof img === "string") list.push(img);
+  for (const src of rawList) {
+    if (typeof src === "string" && src && !list.includes(src)) list.push(src);
+  }
+  await Promise.all(
+    list.map((src, idx) =>
+      src.startsWith("data:image/") ? cacheProductImage(productId, src, updatedAt, idx) : null
+    )
+  );
+};
+
+const normalizeStoredImageUrl = (raw, productId, idx, version, baseUrl) => {
+  if (raw === "__DATA_IMG__" || (typeof raw === "string" && raw.startsWith("data:image/"))) {
+    const suffix = idx > 0 ? `/image/${idx}?v=${version}` : `/image?v=${version}`;
+    return baseUrl ? `${baseUrl}/api/products/${productId}${suffix}` : `/api/products/${productId}${suffix}`;
+  }
+  if (typeof raw === "string" && raw.startsWith("http://")) {
+    return raw.replace("http://", "https://");
+  }
+  return typeof raw === "string" ? raw : "";
 };
 
 const formatProductForResponse = (p, baseUrl) => {
@@ -192,7 +232,22 @@ const formatProductForResponse = (p, baseUrl) => {
     img = img.replace("http://", "https://");
   }
 
-  return { ...rest, img };
+  const rawImages = Array.isArray(rest.images) ? rest.images : [];
+  const formattedImages = [];
+  if (img && !img.includes("via.placeholder.com")) {
+    formattedImages.push(img);
+  }
+  rawImages.forEach((rawItem, idx) => {
+    const url = normalizeStoredImageUrl(rawItem, id, idx, version, baseUrl);
+    if (url && !formattedImages.includes(url)) {
+      formattedImages.push(url);
+    }
+  });
+  if (formattedImages.length === 0 && img) {
+    formattedImages.push(img);
+  }
+
+  return { ...rest, img: formattedImages[0] || img, images: formattedImages };
 };
 
 const setCachedResponse = (key, data, ttlMs = CACHE_TTL) => {
@@ -290,6 +345,19 @@ const loadRawProducts = async () => {
               { $ifNull: ["$img", ""] },
             ],
           },
+          images: {
+            $map: {
+              input: { $ifNull: ["$images", []] },
+              as: "imgItem",
+              in: {
+                $cond: [
+                  { $eq: [{ $substrBytes: [{ $ifNull: ["$$imgItem", ""] }, 0, 11] }, "data:image/"] },
+                  "__DATA_IMG__",
+                  { $ifNull: ["$$imgItem", ""] },
+                ],
+              },
+            },
+          },
         },
       },
     ]);
@@ -307,11 +375,15 @@ const getRawProducts = async () => {
 
 const warmImageCacheAsync = async () => {
   try {
-    const docs = await Product.find({ img: /^data:image\// }).select("_id img updatedAt").lean();
+    const docs = await Product.find({
+      $or: [{ img: /^data:image\// }, { images: /^data:image\// }],
+    })
+      .select("_id img images updatedAt")
+      .lean();
     for (const doc of docs) {
-      await cacheProductImage(doc._id, doc.img, doc.updatedAt);
+      await cacheProductImages(doc._id, doc.img, doc.images, doc.updatedAt);
     }
-    console.log(`🖼️ Image binary cache warmed (${docs.length} images)`);
+    console.log(`🖼️ Image binary cache warmed (${docs.length} products)`);
   } catch (err) {
     console.error("Image warm error:", err.message);
   }
@@ -627,22 +699,37 @@ app.post("/api/auth/google", authRateLimiter, async (req, res) => {
   }
 });
 
-// ✅ Fast cached binary image endpoint (avoids shipping multi-MB base64/PNG blobs)
-app.get("/api/products/:id/image", async (req, res) => {
+// ✅ Fast cached binary image endpoint (supports single & multi-photo ?index / /:index)
+app.get(["/api/products/:id/image", "/api/products/:id/image/:index"], async (req, res) => {
   try {
     const id = req.params.id;
     if (!isValidObjectId(id)) return res.status(404).end();
-    let entry = imageCache.get(id);
+    const rawIdx = req.params.index !== undefined ? req.params.index : req.query.index;
+    const idx = rawIdx !== undefined ? Math.max(0, parseInt(rawIdx, 10) || 0) : 0;
+    const cacheKey = `${id}:${idx}`;
+    let entry = imageCache.get(cacheKey) || (idx === 0 ? imageCache.get(id) : null);
 
     if (!entry) {
-      const result = await withInFlight(`img:${id}`, async () => {
-        if (imageCache.has(id)) return { entry: imageCache.get(id) };
-        const product = await Product.findById(id).select("img updatedAt").lean();
-        if (!product || !product.img) return null;
-        if (!product.img.startsWith("data:image/")) {
-          return { redirect: product.img.replace(/^http:\/\//, "https://") };
+      const result = await withInFlight(`img:${cacheKey}`, async () => {
+        if (imageCache.has(cacheKey)) return { entry: imageCache.get(cacheKey) };
+        const product = await Product.findById(id).select("img images updatedAt").lean();
+        if (!product) return null;
+
+        const allSources = [];
+        if (product.img && typeof product.img === "string") allSources.push(product.img);
+        if (Array.isArray(product.images)) {
+          for (const item of product.images) {
+            if (typeof item === "string" && item && !allSources.includes(item)) {
+              allSources.push(item);
+            }
+          }
         }
-        const cached = await cacheProductImage(id, product.img, product.updatedAt);
+        const target = allSources[idx];
+        if (!target) return null;
+        if (!target.startsWith("data:image/")) {
+          return { redirect: target.replace(/^http:\/\//, "https://") };
+        }
+        const cached = await cacheProductImage(id, target, product.updatedAt, idx);
         return cached ? { entry: cached } : null;
       });
       if (!result) return res.status(404).end();
@@ -707,7 +794,7 @@ app.get("/api/products/search", async (req, res) => {
 
     const [products, total] = await Promise.all([
       Product.find(searchQuery)
-        .select("_id name category price discountPrice img inStock ratings reviews updatedAt")
+        .select("_id name category price discountPrice img images inStock ratings reviews updatedAt")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -771,14 +858,48 @@ app.get("/api/admin/products", protect, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+const sanitizeProductImagesPayload = (rawImg, rawImages, existingSources = [], productId = "") => {
+  const resolveUrlToken = (val) => {
+    const str = String(val || "").trim();
+    if (!str) return "";
+    if (productId && str.includes(`/api/products/${productId}/image`)) {
+      const m = str.match(/\/api\/products\/[^/]+\/image(?:\/(\d+))?/i);
+      const idx = m && m[1] ? Math.max(0, parseInt(m[1], 10) || 0) : 0;
+      return existingSources[idx] || "";
+    }
+    return str;
+  };
+
+  const merged = [];
+  if (Array.isArray(rawImages)) {
+    for (const item of rawImages) {
+      const resolved = resolveUrlToken(item);
+      if (resolved && !merged.includes(resolved)) merged.push(resolved);
+      if (merged.length >= 10) break;
+    }
+  }
+  const primaryResolved = resolveUrlToken(rawImg);
+  if (primaryResolved && !merged.includes(primaryResolved)) {
+    merged.unshift(primaryResolved);
+  }
+  const capped = merged.slice(0, 10);
+  return {
+    img: capped[0] || primaryResolved || "https://via.placeholder.com/400x500",
+    images: capped,
+  };
+};
+
 app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
     const createData = { ...req.body };
     delete createData.color;
     delete createData.occasion;
+    const normalizedMedia = sanitizeProductImagesPayload(createData.img, createData.images);
+    createData.img = normalizedMedia.img;
+    createData.images = normalizedMedia.images;
     const product = await Product.create(createData);
     rawProductsCache = null;
-    await cacheProductImage(product._id, product.img, product.updatedAt);
+    await cacheProductImages(product._id, product.img, product.images, product.updatedAt);
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
@@ -792,15 +913,41 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
     const updateData = { ...req.body };
     delete updateData.color;
     delete updateData.occasion;
-    if (typeof updateData.img === "string" && updateData.img.includes(`/api/products/${req.params.id}/image`)) {
-      delete updateData.img;
+
+    const needsExistingSources =
+      (typeof updateData.img === "string" && updateData.img.includes(`/api/products/${req.params.id}/image`)) ||
+      (Array.isArray(updateData.images) &&
+        updateData.images.some((u) => typeof u === "string" && u.includes(`/api/products/${req.params.id}/image`)));
+
+    let existingSources = [];
+    if (needsExistingSources) {
+      const existingDoc = await Product.findById(req.params.id).select("img images").lean();
+      if (!existingDoc) return res.status(404).json({ error: "Product not found" });
+      if (existingDoc.img) existingSources.push(existingDoc.img);
+      if (Array.isArray(existingDoc.images)) {
+        for (const s of existingDoc.images) {
+          if (typeof s === "string" && s && !existingSources.includes(s)) existingSources.push(s);
+        }
+      }
     }
+
+    if (updateData.img !== undefined || updateData.images !== undefined) {
+      const normalizedMedia = sanitizeProductImagesPayload(
+        updateData.img,
+        updateData.images,
+        existingSources,
+        req.params.id
+      );
+      updateData.img = normalizedMedia.img;
+      updateData.images = normalizedMedia.images;
+    }
+
     const product = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true }).lean();
     if (!product) return res.status(404).json({ error: "Product not found" });
 
     rawProductsCache = null;
-    imageCache.delete(String(req.params.id));
-    await cacheProductImage(product._id, product.img, product.updatedAt);
+    clearProductImageCache(req.params.id);
+    await cacheProductImages(product._id, product.img, product.images, product.updatedAt);
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
@@ -813,7 +960,7 @@ app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
     if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid product ID" });
     await Product.findByIdAndDelete(req.params.id);
     rawProductsCache = null;
-    imageCache.delete(String(req.params.id));
+    clearProductImageCache(req.params.id);
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");

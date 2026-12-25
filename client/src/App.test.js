@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
-import Dashboard, { getProductSizes, getCartItemSizes } from "./Dashboard";
+import Dashboard, { getProductSizes, getCartItemSizes, getProductImages } from "./Dashboard";
 import VisitShopPage from "./VisitShopPage";
 import {
   authApi,
@@ -391,4 +391,84 @@ test("renders bilingual Shooting & Shirting Collection with instant EN/GU toggle
   ).toBeInTheDocument();
 
   localStorage.removeItem("ig_fabric_lang_v1");
+});
+
+test("supports multiple photos per garment on cards and interactive modal gallery", async () => {
+  expect(
+    getProductImages({
+      img: "https://example.com/photo-1.jpg",
+      images: [
+        "https://example.com/photo-2.jpg",
+        "https://example.com/photo-1.jpg",
+        "https://example.com/photo-3.jpg",
+      ],
+    })
+  ).toEqual([
+    "https://example.com/photo-1.jpg",
+    "https://example.com/photo-2.jpg",
+    "https://example.com/photo-3.jpg",
+  ]);
+
+  const multiPhotoProducts = [
+    {
+      _id: "67691234abcd5678ef902222",
+      name: "Linen Bandhgala Kurta",
+      brand: "Indian Garment",
+      category: "Kurta",
+      fabric: "Linen",
+      sizes: ["M", "L", "XL"],
+      price: 1899,
+      originalPrice: 2399,
+      img: "https://example.com/kurta-front.jpg",
+      images: [
+        "https://example.com/kurta-front.jpg",
+        "https://example.com/kurta-side.jpg",
+        "https://example.com/kurta-back.jpg",
+      ],
+      inStock: true,
+      description: "Three-angle Linen Kurta.",
+    },
+  ];
+
+  const prevFetch = global.fetch;
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [],
+  }));
+
+  try {
+    render(
+      <Dashboard
+        products={multiPhotoProducts}
+        productsLoading={false}
+        user={null}
+        onLogin={() => {}}
+      />
+    );
+
+    expect(screen.getByText(/📷 3/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Linen Bandhgala Kurta"));
+    const dialog = await screen.findByRole("dialog", { name: "Linen Bandhgala Kurta" });
+    const mainImg = within(dialog).getByAltText("Linen Bandhgala Kurta photo 1");
+    expect(mainImg).toHaveAttribute("src", "https://example.com/kurta-front.jpg");
+    expect(within(dialog).getByText("1 / 3")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next photo" }));
+    expect(within(dialog).getByAltText("Linen Bandhgala Kurta photo 2")).toHaveAttribute(
+      "src",
+      "https://example.com/kurta-side.jpg"
+    );
+    expect(within(dialog).getByText("2 / 3")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "View photo 3" }));
+    expect(within(dialog).getByAltText("Linen Bandhgala Kurta photo 3")).toHaveAttribute(
+      "src",
+      "https://example.com/kurta-back.jpg"
+    );
+    expect(within(dialog).getByText("3 / 3")).toBeInTheDocument();
+  } finally {
+    global.fetch = prevFetch;
+  }
 });

@@ -84,6 +84,22 @@ export const getCartItemSizes = (item, productsList) => {
   return item.size ? [item.size] : DEFAULT_SIZES;
 };
 
+export const getProductImages = (product) => {
+  if (!product) return [FALLBACK_GARMENT_IMAGE];
+  const list = [];
+  if (typeof product.img === "string" && product.img.trim() && !product.img.includes("via.placeholder.com")) {
+    list.push(product.img.trim());
+  }
+  if (Array.isArray(product.images)) {
+    for (const src of product.images) {
+      if (typeof src === "string" && src.trim() && !src.includes("via.placeholder.com") && !list.includes(src.trim())) {
+        list.push(src.trim());
+      }
+    }
+  }
+  return list.length > 0 ? list : [product.img || FALLBACK_GARMENT_IMAGE];
+};
+
 const readStoredJson = (key, fallback) => {
   try {
     const raw = localStorage.getItem(key);
@@ -166,6 +182,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Detail Modal Tab
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [pincodeInput, setPincodeInput] = useState("");
   const [deliveryEstimate, setDeliveryEstimate] = useState(null);
@@ -252,6 +269,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const openProductModal = useCallback((p, { skipHistory = false } = {}) => {
     if (!p) return;
     setSelectedProduct(p);
+    setActiveImageIndex(0);
     setShowSizeGuide(false);
     setDeliveryEstimate(null);
     setDeliveryStatus("");
@@ -994,6 +1012,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       originalPrice > rawPrice ? Math.round(((originalPrice - rawPrice) / originalPrice) * 100) : 0;
 
     const sizes = getProductSizes(p);
+    const cardImages = getProductImages(p);
     const isWishlisted = wishlist.includes(p._id);
     const isOutOfStock = p.inStock === false;
 
@@ -1001,13 +1020,19 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       <div key={p._id} className={`product-card ${isOutOfStock ? "out-of-stock" : ""}`} onClick={() => openProductModal(p)}>
         <div className="product-image-container">
           <img
-            src={p.img}
+            src={cardImages[0]}
             alt={p.name}
             onError={handleImgError}
             loading="eager"
             fetchPriority={idx < 4 ? "high" : "auto"}
             decoding="async"
           />
+
+          {cardImages.length > 1 && (
+            <span className="badge-photo-count" aria-label={`${cardImages.length} photos available`}>
+              📷 {cardImages.length}
+            </span>
+          )}
 
           <button
             className={`wishlist-btn ${isWishlisted ? "active" : ""}`}
@@ -1100,6 +1125,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         originalPrice > rawPrice ? Math.round(((originalPrice - rawPrice) / originalPrice) * 100) : 0;
 
       const sizes = getProductSizes(selectedProduct);
+      const modalImages = getProductImages(selectedProduct);
+      const safeImageIndex = activeImageIndex < modalImages.length ? activeImageIndex : 0;
+      const activePhotoUrl = modalImages[safeImageIndex] || modalImages[0];
 
       return (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={selectedProduct.name} onClick={() => closeProductModal()}>
@@ -1109,12 +1137,62 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             </button>
 
             <div className="product-details-shell">
-              <div className="details-img-wrap">
-                <img
-                  src={selectedProduct.img}
-                  alt={selectedProduct.name}
-                  onError={handleImgError}
-                />
+              <div className="details-gallery-col">
+                <div className="details-img-wrap">
+                  <img
+                    src={activePhotoUrl}
+                    alt={`${selectedProduct.name} — view ${safeImageIndex + 1}`}
+                    onError={handleImgError}
+                  />
+                  {modalImages.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        className="gallery-nav-btn prev"
+                        aria-label="Previous photo"
+                        onClick={() =>
+                          setActiveImageIndex((prev) => (prev - 1 + modalImages.length) % modalImages.length)
+                        }
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        className="gallery-nav-btn next"
+                        aria-label="Next photo"
+                        onClick={() =>
+                          setActiveImageIndex((prev) => (prev + 1) % modalImages.length)
+                        }
+                      >
+                        ›
+                      </button>
+                      <span className="gallery-counter-pill">
+                        {safeImageIndex + 1} / {modalImages.length}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {modalImages.length > 1 && (
+                  <div className="details-thumb-strip" role="group" aria-label="Product photos">
+                    {modalImages.map((src, idx) => (
+                      <button
+                        key={`${idx}-${src.slice(0, 24)}`}
+                        type="button"
+                        className={`details-thumb-btn ${idx === safeImageIndex ? "active" : ""}`}
+                        aria-label={`View photo ${idx + 1}`}
+                        aria-pressed={idx === safeImageIndex}
+                        onClick={() => setActiveImageIndex(idx)}
+                      >
+                        <img
+                          src={src}
+                          alt={`${selectedProduct.name} thumbnail ${idx + 1}`}
+                          onError={handleImgError}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="details-content">

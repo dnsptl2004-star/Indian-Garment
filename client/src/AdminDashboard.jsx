@@ -124,11 +124,13 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
     fabric: "Pure Cotton",
     sizes: ["S", "M", "L", "XL"],
     img: "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000",
+    images: ["https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000"],
     description: "",
     inStock: true,
   };
 
   const [form, setForm] = useState(initialForm);
+  const [extraImageUrl, setExtraImageUrl] = useState("");
 
   const saveAdminCache = useCallback((patch) => {
     try {
@@ -137,10 +139,16 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
         Array.isArray(list)
           ? list.slice(0, 60).map((item) => {
               if (!item || typeof item !== "object") return item;
-              if (typeof item.img === "string" && item.img.startsWith("data:image/")) {
-                return { ...item, img: "" };
+              const nextItem = { ...item };
+              if (typeof nextItem.img === "string" && nextItem.img.startsWith("data:image/")) {
+                nextItem.img = "";
               }
-              return item;
+              if (Array.isArray(nextItem.images)) {
+                nextItem.images = nextItem.images.filter(
+                  (u) => typeof u === "string" && !u.startsWith("data:image/")
+                );
+              }
+              return nextItem;
             })
           : list;
       const cleanPatch = { ...patch };
@@ -299,10 +307,12 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
   const resetForm = () => {
     setEditingId("");
     setForm(initialForm);
+    setExtraImageUrl("");
   };
 
   const handleEdit = (product) => {
     setEditingId(product._id);
+    setExtraImageUrl("");
     let sizeArr = [];
     if (Array.isArray(product.size)) {
       sizeArr = product.size;
@@ -310,6 +320,16 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
       sizeArr = product.edition;
     } else if (typeof product.size === "string") {
       sizeArr = product.size.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+
+    const combinedImages = [];
+    if (product.img) combinedImages.push(product.img);
+    if (Array.isArray(product.images)) {
+      for (const src of product.images) {
+        if (typeof src === "string" && src.trim() && !combinedImages.includes(src.trim())) {
+          combinedImages.push(src.trim());
+        }
+      }
     }
 
     setForm({
@@ -320,7 +340,8 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
       brand: product.brand || "Indian Garment",
       fabric: product.fabric || product.platform || "Pure Cotton",
       sizes: sizeArr.length > 0 ? sizeArr : ["S", "M", "L", "XL"],
-      img: product.img || "",
+      img: combinedImages[0] || "",
+      images: combinedImages,
       description: product.description || "",
       inStock: product.inStock !== false,
     });
@@ -368,6 +389,17 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
 
     try {
       setLoading(true);
+      const fallbackImg =
+        "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000";
+      const normalizedImages = [];
+      const currentMain = form.img.trim();
+      if (currentMain) normalizedImages.push(currentMain);
+      for (const src of Array.isArray(form.images) ? form.images : []) {
+        const cleanSrc = String(src || "").trim();
+        if (cleanSrc && !normalizedImages.includes(cleanSrc)) normalizedImages.push(cleanSrc);
+      }
+      const finalImages = normalizedImages.length > 0 ? normalizedImages.slice(0, 10) : [fallbackImg];
+
       const payload = {
         name: form.name.trim(),
         category: form.category,
@@ -377,7 +409,8 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
         fabric: form.fabric.trim(),
         size: form.sizes.length > 0 ? form.sizes : ["Free Size"],
         edition: form.sizes.length > 0 ? form.sizes : ["Free Size"],
-        img: form.img.trim() || "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000",
+        img: finalImages[0],
+        images: finalImages,
         description: form.description.trim(),
         inStock: Boolean(form.inStock),
       };
@@ -400,31 +433,55 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
     }
   };
 
-  const handleImageUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+  const addPhotosToForm = (incomingUrls) => {
+    const valid = (Array.isArray(incomingUrls) ? incomingUrls : [incomingUrls])
+      .map((u) => String(u || "").trim())
+      .filter(Boolean);
+    if (valid.length === 0) return;
 
-    if (file.size > 15 * 1024 * 1024) {
-      setMessage("❌ Product image too large (max 15MB)");
-      return;
-    }
+    setForm((prev) => {
+      const existing = Array.isArray(prev.images) ? prev.images.filter(Boolean) : [];
+      const merged = [...existing];
+      if (prev.img && prev.img.trim() && !merged.includes(prev.img.trim())) {
+        merged.unshift(prev.img.trim());
+      }
+      for (const u of valid) {
+        if (!merged.includes(u) && merged.length < 10) merged.push(u);
+      }
+      return {
+        ...prev,
+        img: merged[0] || prev.img,
+        images: merged,
+      };
+    });
+  };
 
-    try {
-      setLoading(true);
-      const formData = new FormData();
-      formData.append("image", file);
-      const { data } = await authApi.post("/admin/upload", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
+  const setPrimaryPhoto = (idx) => {
+    setForm((prev) => {
+      const list = Array.isArray(prev.images) ? [...prev.images] : [];
+      if (idx < 0 || idx >= list.length) return prev;
+      const [chosen] = list.splice(idx, 1);
+      const next = [chosen, ...list];
+      return { ...prev, img: chosen, images: next };
+    });
+  };
 
-      const apiBase = process.env.REACT_APP_API_URL || "https://indian-garment-5dyf.onrender.com";
-      const fullUrl = data.imageUrl?.startsWith("http")
-        ? data.imageUrl
-        : `${apiBase}${data.imageUrl}`;
-      setForm((prev) => ({ ...prev, img: fullUrl }));
-      setMessage("✅ Garment image uploaded successfully");
-    } catch (err) {
-      // Compress uploaded image via canvas before storing so catalog loads stay fast
+  const removePhotoAt = (idx) => {
+    setForm((prev) => {
+      const list = Array.isArray(prev.images) ? prev.images.filter((_, i) => i !== idx) : [];
+      return { ...prev, img: list[0] || "", images: list };
+    });
+  };
+
+  const optimizeImageFile = (file) =>
+    new Promise((resolve) => {
+      const fallbackRead = () => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : "");
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      };
+
       const imgEl = new Image();
       const objectUrl = URL.createObjectURL(file);
       imgEl.onload = () => {
@@ -437,32 +494,59 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
           const ctx = canvas.getContext("2d");
           ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
           const compressed = canvas.toDataURL("image/webp", 0.84);
-          setForm((prev) => ({
-            ...prev,
-            img: compressed.startsWith("data:image/webp") ? compressed : canvas.toDataURL("image/jpeg", 0.84),
-          }));
-          setMessage("✅ Image optimized and loaded");
+          resolve(
+            compressed.startsWith("data:image/webp")
+              ? compressed
+              : canvas.toDataURL("image/jpeg", 0.84)
+          );
         } catch {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            setForm((prev) => ({ ...prev, img: reader.result }));
-            setMessage("✅ Image loaded locally");
-          };
-          reader.readAsDataURL(file);
+          fallbackRead();
         } finally {
           URL.revokeObjectURL(objectUrl);
         }
       };
       imgEl.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setForm((prev) => ({ ...prev, img: reader.result }));
-          setMessage("✅ Image loaded locally");
-        };
-        reader.readAsDataURL(file);
+        fallbackRead();
       };
       imgEl.src = objectUrl;
+    });
+
+  const handleImageUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0) return;
+
+    const oversized = files.find((f) => f.size > 15 * 1024 * 1024);
+    if (oversized) {
+      setMessage("❌ Each product image must be under 15MB");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const processedUrls = [];
+      for (const file of files.slice(0, 10)) {
+        try {
+          const formData = new FormData();
+          formData.append("image", file);
+          const { data } = await authApi.post("/admin/upload", formData, {
+            headers: { "Content-Type": "multipart/form-data" },
+          });
+          const apiBase = process.env.REACT_APP_API_URL || "https://indian-garment-5dyf.onrender.com";
+          const fullUrl = data.imageUrl?.startsWith("http")
+            ? data.imageUrl
+            : `${apiBase}${data.imageUrl}`;
+          if (fullUrl) processedUrls.push(fullUrl);
+        } catch {
+          const dataUrl = await optimizeImageFile(file);
+          if (dataUrl) processedUrls.push(dataUrl);
+        }
+      }
+      if (processedUrls.length > 0) {
+        addPhotosToForm(processedUrls);
+        setMessage(`✅ Added ${processedUrls.length} garment photo${processedUrls.length > 1 ? "s" : ""}`);
+      }
     } finally {
       setLoading(false);
     }
@@ -909,39 +993,105 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                     </div>
                   </div>
 
-                  {/* PRODUCT IMAGE SECTION */}
+                  {/* PRODUCT IMAGES SECTION (MULTI-PHOTO GALLERY) */}
                   <div className="input-group full cover-art-section">
-                    <label>Garment Photograph</label>
-                    <div className="cover-art-flex">
-                      {form.img && (
-                        <img
-                          src={form.img}
-                          alt="Garment Preview"
-                          className="cover-preview-img"
-                          onError={(e) => {
-                            e.target.src = "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000";
+                    <label>Garment Photographs ({Array.isArray(form.images) ? form.images.length : 0} / 10)</label>
+
+                    {Array.isArray(form.images) && form.images.length > 0 && (
+                      <div className="admin-photos-gallery">
+                        {form.images.map((photoSrc, idx) => (
+                          <div
+                            key={`${idx}-${photoSrc.slice(0, 32)}`}
+                            className={`admin-photo-item ${idx === 0 ? "is-cover" : ""}`}
+                          >
+                            <img
+                              src={photoSrc}
+                              alt={`Garment view ${idx + 1}`}
+                              className="cover-preview-img"
+                              onClick={() => openImagePreview(photoSrc, form.name || "Garment Photo", `Photo #${idx + 1}`)}
+                              onError={(e) => {
+                                e.target.src = FALLBACK_GARMENT_IMAGE;
+                              }}
+                            />
+                            {idx === 0 && <span className="admin-photo-cover-tag">Main Cover</span>}
+                            <div className="admin-photo-actions">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  className="btn-photo-cover"
+                                  onClick={() => setPrimaryPhoto(idx)}
+                                >
+                                  Set Main
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-photo-remove"
+                                aria-label={`Remove photo ${idx + 1}`}
+                                onClick={() => removePhotoAt(idx)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="cover-art-inputs">
+                      <input
+                        name="img"
+                        placeholder="Main photo URL (https://...)"
+                        value={form.img}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => {
+                            const rest = Array.isArray(prev.images) ? prev.images.slice(1) : [];
+                            const nextImages = val.trim() ? [val, ...rest] : rest;
+                            return { ...prev, img: val, images: nextImages };
+                          });
+                        }}
+                      />
+                      <div className="admin-photo-add-row">
+                        <input
+                          type="url"
+                          placeholder="Add another photo URL (front, back, fabric zoom...)"
+                          value={extraImageUrl}
+                          onChange={(e) => setExtraImageUrl(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              if (extraImageUrl.trim()) {
+                                addPhotosToForm(extraImageUrl);
+                                setExtraImageUrl("");
+                              }
+                            }
                           }}
                         />
-                      )}
-                      <div className="cover-art-inputs">
-                        <input
-                          name="img"
-                          placeholder="Paste image URL (https://...)"
-                          value={form.img}
-                          onChange={handleChange}
-                        />
-                        <div className="file-upload-row">
-                          <label className="file-browse-btn">
-                            📷 Upload Image from Device
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={handleImageUpload}
-                              style={{ display: "none" }}
-                            />
-                          </label>
-                          <span className="file-hint">JPG, PNG, WebP (Max 15 MB)</span>
-                        </div>
+                        <button
+                          type="button"
+                          className="btn-edit"
+                          onClick={() => {
+                            if (!extraImageUrl.trim()) return;
+                            addPhotosToForm(extraImageUrl);
+                            setExtraImageUrl("");
+                          }}
+                        >
+                          + Add Photo URL
+                        </button>
+                      </div>
+                      <div className="file-upload-row">
+                        <label className="file-browse-btn">
+                          📷 Upload Photos from Device (Select Multiple)
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            onChange={handleImageUpload}
+                            style={{ display: "none" }}
+                          />
+                        </label>
+                        <span className="file-hint">Select 1–10 images (JPG, PNG, WebP • Max 15 MB each)</span>
                       </div>
                     </div>
                   </div>
@@ -1059,6 +1209,9 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                               />
                               <div>
                                 <strong>{p.name}</strong>
+                                {Array.isArray(p.images) && p.images.length > 1 && (
+                                  <span className="admin-photo-count-pill">{p.images.length} photos</span>
+                                )}
                               </div>
                             </div>
                           </td>
