@@ -8,6 +8,17 @@ import {
   buildOrderWhatsAppUrl,
   shareProductLink,
 } from "./api";
+import {
+  SHOP_NAME,
+  SHOP_ADDRESS,
+  SHOP_ADDRESS_EN,
+  SHOP_ADDRESS_GU,
+  SHOP_PHONE,
+  SHOP_HOURS,
+  DELIVERY_AVAILABILITY_NOTE,
+  getShopDirectionsUrl,
+  isShopFieldConfigured,
+} from "./shopConfig";
 
 const ADMIN_CACHE_KEY = "ig_admin_cache_v1";
 const LEGACY_SESSION_CACHE_KEY = "ig_admin_cache";
@@ -51,19 +62,33 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
   const [productCategoryFilter, setProductCategoryFilter] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
-  const [productVisibleCount, setProductVisibleCount] = useState(25);
-  const [orderVisibleCount, setOrderVisibleCount] = useState(25);
+  const [productVisibleCount, setProductVisibleCount] = useState(() => {
+    const saved = Number(localStorage.getItem("ig_admin_page_size") || 25);
+    return Number.isFinite(saved) && saved >= 10 ? saved : 25;
+  });
+  const [orderVisibleCount, setOrderVisibleCount] = useState(() => {
+    const saved = Number(localStorage.getItem("ig_admin_page_size") || 25);
+    return Number.isFinite(saved) && saved >= 10 ? saved : 25;
+  });
+  const [adminPageSize, setAdminPageSize] = useState(() => {
+    const saved = Number(localStorage.getItem("ig_admin_page_size") || 25);
+    return Number.isFinite(saved) && saved >= 10 ? saved : 25;
+  });
   const [previewImage, setPreviewImage] = useState(null);
+  const [showShopModal, setShowShopModal] = useState(false);
   const bootstrappedRef = React.useRef(false);
 
   useEffect(() => {
-    if (!previewImage) return;
+    if (!previewImage && !showShopModal) return;
     const onKeyDown = (e) => {
-      if (e.key === "Escape") setPreviewImage(null);
+      if (e.key === "Escape") {
+        setPreviewImage(null);
+        setShowShopModal(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [previewImage]);
+  }, [previewImage, showShopModal]);
 
   const openImagePreview = (src, title, subtitle = "") => {
     if (!src) return;
@@ -79,7 +104,14 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
     "Shirt",
     "Cord Set",
     "Pant",
+    "T-shirts",
+    "Men's Track Pants",
+    "Men's Shorts",
+    "Men's Pyjama",
+    "Men's Cargo Pants",
   ];
+
+  const fabricPresets = ["Cotton", "Linen", "Pure Cotton", "Silk", "Chanderi", "Rayon", "Jacquard"];
 
   const standardSizes = ["S", "M", "L", "XL", "XXL", "3XL", "30", "32", "34", "36", "38", "Free Size"];
 
@@ -606,7 +638,13 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="admin-brand-header">
-          <div className="admin-brand-identity">
+          <button
+            type="button"
+            className="admin-brand-identity admin-brand-btn"
+            aria-label="Open Indian Garment shop logo and details"
+            title="Click to view Shop Logo & Details"
+            onClick={() => setShowShopModal(true)}
+          >
             <img
               src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
               alt="Ramanlal Somachandas Patel - Indian Fashion"
@@ -616,7 +654,7 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
               <h1>Indian Garment</h1>
               <p className="admin-tagline">Store Management</p>
             </div>
-          </div>
+          </button>
           <div className="sidebar-mobile-actions">
             {onSwitchToStore && (
               <button className="btn-storefront-mobile" onClick={onSwitchToStore}>
@@ -649,6 +687,10 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
           <button className={tab === "visits" ? "active" : ""} onClick={() => setTab("visits")}>
             <span className="nav-pill-dot" />
             <span>Visits ({visitRequests.length})</span>
+          </button>
+          <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>
+            <span className="nav-pill-dot" />
+            <span>Settings</span>
           </button>
           {onSwitchToStore && (
             <button className="view-store-sidebar-btn" onClick={onSwitchToStore}>
@@ -744,7 +786,7 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
             <div className="panel-header">
               <div>
                 <h3>Garment Inventory & Catalog</h3>
-                <p>Manage kurtas, cord sets, shirts, pants, fabrics, sizes, and pricing.</p>
+                <p>Manage kurtas, cord sets, shirts, pants, t-shirts, track pants, shorts, pyjamas, cargo pants, fabrics, sizes, and pricing.</p>
               </div>
               <button
                 className="btn-gold"
@@ -793,10 +835,28 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                     <label>Fabric</label>
                     <input
                       name="fabric"
-                      placeholder="e.g. Pure Cotton, Banarasi Silk, Linen"
+                      list="admin-fabric-options"
+                      placeholder="e.g. Cotton, Linen, Pure Cotton"
                       value={form.fabric}
                       onChange={handleChange}
                     />
+                    <datalist id="admin-fabric-options">
+                      {fabricPresets.map((f) => (
+                        <option key={f} value={f} />
+                      ))}
+                    </datalist>
+                    <div className="admin-fabric-presets">
+                      {["Cotton", "Linen", "Silk", "Chanderi", "Rayon"].map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          className={`fabric-preset-pill ${String(form.fabric || "").toLowerCase() === f.toLowerCase() ? "active" : ""}`}
+                          onClick={() => setForm((prev) => ({ ...prev, fabric: f }))}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="input-group">
@@ -1498,7 +1558,151 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
             </div>
           </div>
         )}
+
+        {/* SETTINGS TAB */}
+        {tab === "settings" && (
+          <div className="admin-settings-tab">
+            <div className="panel-header">
+              <div>
+                <h3>Store &amp; Admin Settings</h3>
+                <p>Configure store identity, email diagnostics, inventory display, and cache controls.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setShowShopModal(true)}
+              >
+                View Shop Logo &amp; Info
+              </button>
+            </div>
+
+            <div className="admin-settings-grid">
+              <div className="quick-actions-card">
+                <h3>Store Identity &amp; Logo</h3>
+                <div className="admin-settings-logo-row" onClick={() => setShowShopModal(true)}>
+                  <img
+                    src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+                    alt="Ramanlal Somachandas Patel"
+                    className="admin-settings-logo-thumb"
+                  />
+                  <div>
+                    <strong>{SHOP_NAME} — Ramanlal Somachandas Patel</strong>
+                    <p>{DELIVERY_AVAILABILITY_NOTE}</p>
+                    <p>2-Day Return for fit test only (tags intact)</p>
+                  </div>
+                </div>
+                {isShopFieldConfigured(SHOP_ADDRESS) && (
+                  <p className="admin-settings-detail">{SHOP_ADDRESS_EN}</p>
+                )}
+                <p className="admin-settings-detail">Phone / WhatsApp: {SHOP_PHONE}</p>
+              </div>
+
+              <div className="quick-actions-card">
+                <h3>Notification &amp; Dashboard Preferences</h3>
+                <div className="input-group" style={{ marginBottom: "14px" }}>
+                  <label htmlFor="admin-page-size-select">Rows Per Page (Inventory &amp; Orders)</label>
+                  <select
+                    id="admin-page-size-select"
+                    value={adminPageSize}
+                    onChange={(e) => {
+                      const nextSize = Number(e.target.value) || 25;
+                      setAdminPageSize(nextSize);
+                      setProductVisibleCount(nextSize);
+                      setOrderVisibleCount(nextSize);
+                      try { localStorage.setItem("ig_admin_page_size", String(nextSize)); } catch {}
+                      setMessage(`✅ Display density updated to ${nextSize} items per page`);
+                    }}
+                  >
+                    {[15, 25, 50, 100].map((n) => (
+                      <option key={n} value={n}>{n} rows</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="quick-action-buttons">
+                  <button type="button" className="btn-gold" onClick={testStoreEmail}>
+                    Test Admin Email Alert
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      try {
+                        localStorage.removeItem(ADMIN_CACHE_KEY);
+                        sessionStorage.removeItem(LEGACY_SESSION_CACHE_KEY);
+                      } catch {}
+                      setMessage("✅ Local admin cache cleared");
+                    }}
+                  >
+                    Clear Admin Cache
+                  </button>
+                  {onSwitchToStore && (
+                    <button type="button" className="btn-secondary" onClick={onSwitchToStore}>
+                      Open Live Storefront →
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
+
+      {showShopModal && (
+        <div
+          className="admin-lightbox-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shop Logo and Details"
+          onClick={() => setShowShopModal(false)}
+        >
+          <div className="admin-lightbox-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="admin-lightbox-header">
+              <div>
+                <h4>{SHOP_NAME} — Ramanlal Somachandas Patel</h4>
+                <span>Authentic Ethnic &amp; Modern Menswear • Style • Quality • Trust</span>
+              </div>
+              <button
+                type="button"
+                className="admin-lightbox-close"
+                aria-label="Close shop details"
+                onClick={() => setShowShopModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="admin-lightbox-body admin-shop-modal-body">
+              <img
+                src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+                alt="Ramanlal Somachandas Patel - Indian Fashion Logo"
+                className="admin-shop-modal-logo"
+              />
+              <div className="admin-shop-modal-info">
+                <p><strong>Phone / WhatsApp:</strong> {SHOP_PHONE}</p>
+                {isShopFieldConfigured(SHOP_ADDRESS) && (
+                  <>
+                    <p><strong>Address (EN):</strong> {SHOP_ADDRESS_EN}</p>
+                    <p><strong>Address (GU):</strong> {SHOP_ADDRESS_GU}</p>
+                  </>
+                )}
+                {isShopFieldConfigured(SHOP_HOURS) && <p><strong>Hours:</strong> {SHOP_HOURS}</p>}
+                <p><strong>Delivery Area:</strong> {DELIVERY_AVAILABILITY_NOTE}</p>
+                <p><strong>Return Policy:</strong> 2-Day Return for fit test only (tags intact)</p>
+                {getShopDirectionsUrl() && (
+                  <a
+                    href={getShopDirectionsUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-gold"
+                    style={{ display: "inline-block", marginTop: "8px", textDecoration: "none" }}
+                  >
+                    Get Directions on Google Maps ↗
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previewImage && (
         <div

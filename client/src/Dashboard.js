@@ -10,6 +10,7 @@ import {
   SHOP_HOURS,
   DELIVERY_AVAILABILITY_NOTE,
   DELIVERY_RESTRICTION_MESSAGE,
+  getShopDirectionsUrl,
   isDeliveryPincodeAllowed,
   isShopFieldConfigured,
   isValidSixDigitPincode,
@@ -37,6 +38,11 @@ const defaultCats = [
   "Shirt",
   "Cord Set",
   "Pant",
+  "T-shirts",
+  "Men's Track Pants",
+  "Men's Shorts",
+  "Men's Pyjama",
+  "Men's Cargo Pants",
 ];
 
 const fabrics = ["all", "Cotton", "Silk", "Linen", "Chanderi", "Rayon", "Jacquard"];
@@ -44,6 +50,7 @@ const fabrics = ["all", "Cotton", "Silk", "Linen", "Chanderi", "Rayon", "Jacquar
 const PRODUCTS_CACHE_KEY = "ig_products_cache_v2";
 const CART_STORAGE_KEY = "ig_cart_v1";
 const WISHLIST_STORAGE_KEY = "ig_wishlist_v1";
+const USER_PREFS_STORAGE_KEY = "ig_user_prefs_v1";
 const DEFAULT_SIZES = ["S", "M", "L", "XL", "XXL"];
 
 export const getProductSizes = (product) => {
@@ -119,18 +126,27 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const sharedFetchAttemptedRef = React.useRef("");
   const [message, setMessage] = useState("");
   const [copiedShareId, setCopiedShareId] = useState("");
-  const [activeTab, setActiveTab] = useState(() =>
-    typeof window !== "undefined" && window.location.pathname === "/visit-shop"
-      ? "visit-shop"
-      : "products"
-  );
+  const [showShopInfoModal, setShowShopInfoModal] = useState(false);
+  const [userPrefs, setUserPrefs] = useState(() => {
+    const saved = readStoredJson(USER_PREFS_STORAGE_KEY, {});
+    return {
+      defaultSize: typeof saved?.defaultSize === "string" ? saved.defaultSize : "M",
+      preferredFabric: typeof saved?.preferredFabric === "string" ? saved.preferredFabric : "all",
+    };
+  });
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window === "undefined") return "products";
+    if (window.location.pathname === "/visit-shop") return "visit-shop";
+    if (window.location.pathname === "/settings") return "settings";
+    return "products";
+  });
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [visitPrefillProduct, setVisitPrefillProduct] = useState("");
   const [visitPrefillCategory, setVisitPrefillCategory] = useState("Kurta");
-  const [selectedSize, setSelectedSize] = useState("M");
+  const [selectedSize, setSelectedSize] = useState(() => userPrefs.defaultSize || "M");
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [fabricFilter, setFabricFilter] = useState("all");
+  const [fabricFilter, setFabricFilter] = useState(() => userPrefs.preferredFabric || "all");
   const [sortBy, setSortBy] = useState("featured");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [wishlistOnly, setWishlistOnly] = useState(false);
@@ -174,8 +190,14 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     (nextTab, { scrollToCatalog = false, skipHistory = false } = {}) => {
       setActiveTab(nextTab);
       setSelectedProduct(null);
+      setShowShopInfoModal(false);
       if (typeof window !== "undefined" && !skipHistory && window.history?.pushState) {
-        const targetPath = nextTab === "visit-shop" ? "/visit-shop" : "/";
+        const targetPath =
+          nextTab === "visit-shop"
+            ? "/visit-shop"
+            : nextTab === "settings"
+              ? "/settings"
+              : "/";
         if (window.location.pathname !== targetPath) {
           window.history.pushState({ tab: nextTab }, "", targetPath);
         }
@@ -187,7 +209,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             el.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         }, 40);
-      } else if (nextTab === "visit-shop" && typeof window !== "undefined" && window.scrollTo) {
+      } else if ((nextTab === "visit-shop" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
@@ -198,9 +220,16 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     (product = null) => {
       if (product && product.name) {
         setVisitPrefillProduct(product.name);
-        const catMatch = ["Kurta", "Cord Set", "Shirt"].find(
-          (c) => c.toLowerCase() === String(product.category || "").trim().toLowerCase()
-        );
+        const catMatch = [
+          "Kurta",
+          "Cord Set",
+          "Shirt",
+          "T-shirts",
+          "Men's Track Pants",
+          "Men's Shorts",
+          "Men's Pyjama",
+          "Men's Cargo Pants",
+        ].find((c) => c.toLowerCase() === String(product.category || "").trim().toLowerCase());
         setVisitPrefillCategory(catMatch || "Kurta");
       } else {
         setVisitPrefillProduct("");
@@ -217,7 +246,8 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     setShowSizeGuide(false);
     setDeliveryEstimate(null);
     setDeliveryStatus("");
-    const defaultSize = getProductSizes(p)[0] || "M";
+    const sizes = getProductSizes(p);
+    const defaultSize = sizes.includes(userPrefs.defaultSize) ? userPrefs.defaultSize : sizes[0] || "M";
     setSelectedSize(defaultSize);
     const productId = p._id || p.id;
     if (!skipHistory && productId && typeof window !== "undefined" && window.history?.pushState) {
@@ -273,9 +303,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         }
         pendingSharedProductIdRef.current = sharedId;
       }
-      const next = window.location.pathname === "/visit-shop" ? "visit-shop" : "products";
+      const next =
+        window.location.pathname === "/visit-shop"
+          ? "visit-shop"
+          : window.location.pathname === "/settings"
+            ? "settings"
+            : "products";
       setActiveTab(next);
       setSelectedProduct(null);
+      setShowShopInfoModal(false);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -284,6 +320,10 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     window.__handleAndroidBack = () => {
+      if (showShopInfoModal) {
+        setShowShopInfoModal(false);
+        return true;
+      }
       if (selectedProduct) {
         closeProductModal();
         return true;
@@ -297,7 +337,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     return () => {
       delete window.__handleAndroidBack;
     };
-  }, [selectedProduct, activeTab, navigateToTab, closeProductModal]);
+  }, [showShopInfoModal, selectedProduct, activeTab, navigateToTab, closeProductModal]);
 
   const handleCall = () => {
     window.location.href = `tel:+91${SUPPORT_NUMBER}`;
@@ -436,12 +476,19 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   }, [wishlist]);
 
   useEffect(() => {
+    try { localStorage.setItem(USER_PREFS_STORAGE_KEY, JSON.stringify(userPrefs)); } catch {}
+  }, [userPrefs]);
+
+  useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === "Escape" && selectedProduct) closeProductModal();
+      if (e.key === "Escape") {
+        if (showShopInfoModal) setShowShopInfoModal(false);
+        else if (selectedProduct) closeProductModal();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedProduct, closeProductModal]);
+  }, [showShopInfoModal, selectedProduct, closeProductModal]);
 
   useEffect(() => {
     const sharedId = pendingSharedProductIdRef.current;
@@ -1979,6 +2026,186 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           </section>
         );
 
+      case "settings":
+        return (
+          <section className="store-settings" aria-label="Customer Settings">
+            <div className="settings-header-bar">
+              <div>
+                <h2 className="page-heading" style={{ marginBottom: "4px" }}>Settings</h2>
+                <p className="settings-subtitle">
+                  Manage your account, apparel preferences, delivery pincode check, and shop details.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => navigateToTab("products")}
+              >
+                ← Back to Shop
+              </button>
+            </div>
+
+            <div className="settings-grid">
+              <div className="settings-card">
+                <h3>Account &amp; Profile</h3>
+                {user?.email ? (
+                  <div className="settings-account-box">
+                    <p><strong>Name:</strong> {user.name || "Customer"}</p>
+                    <p><strong>Email:</strong> {user.email}</p>
+                    <div className="settings-btn-row">
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => navigateToTab("orders")}
+                      >
+                        My Orders ({orders.length})
+                      </button>
+                      <button type="button" className="btn-primary" onClick={onLogout}>
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="settings-account-box">
+                    <p>Sign in with email or Google to save addresses and track orders.</p>
+                    <button type="button" className="btn-primary" onClick={onLogin}>
+                      Sign In
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="settings-card">
+                <h3>Apparel Preferences</h3>
+                <div className="settings-field">
+                  <label htmlFor="pref-default-size">Default Garment Size</label>
+                  <select
+                    id="pref-default-size"
+                    value={userPrefs.defaultSize}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setUserPrefs((prev) => ({ ...prev, defaultSize: val }));
+                      setSelectedSize(val);
+                      setMessage(`Default size set to ${val}`);
+                      setTimeout(() => setMessage(""), 2500);
+                    }}
+                  >
+                    {DEFAULT_SIZES.map((sz) => (
+                      <option key={sz} value={sz}>{sz}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="settings-field">
+                  <label htmlFor="pref-default-fabric">Preferred Fabric Filter</label>
+                  <select
+                    id="pref-default-fabric"
+                    value={userPrefs.preferredFabric}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setUserPrefs((prev) => ({ ...prev, preferredFabric: val }));
+                      setFabricFilter(val);
+                      setMessage(
+                        val === "all"
+                          ? "Showing all fabrics by default"
+                          : `Preferred fabric set to ${val}`
+                      );
+                      setTimeout(() => setMessage(""), 2500);
+                    }}
+                  >
+                    {fabrics.map((f) => (
+                      <option key={f} value={f}>{f === "all" ? "All Fabrics" : f}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="settings-card">
+                <h3>Delivery Area &amp; Return Policy</h3>
+                <p className="settings-policy-note">{DELIVERY_AVAILABILITY_NOTE}</p>
+                <p className="settings-policy-sub">2-Day Return for fit test only (tags intact).</p>
+                <div className="pincode-input-group" style={{ marginTop: "10px" }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    aria-label="Settings check delivery pincode"
+                    placeholder="Enter 6-digit Pincode"
+                    maxLength={6}
+                    value={pincodeInput}
+                    onChange={(e) => {
+                      setPincodeInput(e.target.value);
+                      setDeliveryEstimate(null);
+                      setDeliveryStatus("");
+                    }}
+                  />
+                  <button type="button" onClick={checkPincode}>Check</button>
+                </div>
+                {deliveryEstimate && (
+                  <div className={`delivery-note ${deliveryStatus}`}>
+                    <span>{deliveryEstimate}</span>
+                  </div>
+                )}
+                {savedAddresses.length > 0 && (
+                  <div className="settings-saved-addresses">
+                    <strong>Saved Addresses ({savedAddresses.length})</strong>
+                    <ul>
+                      {savedAddresses.slice(0, 4).map((addr) => (
+                        <li key={addr._id}>
+                          <span>{addr.line1}, {addr.city} ({addr.pincode})</span>
+                          <span className={isDeliveryPincodeAllowed(addr.pincode) ? "pin-tag ok" : "pin-tag no"}>
+                            {isDeliveryPincodeAllowed(addr.pincode) ? "Delivery OK" : "Visit Shop"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <div className="settings-card">
+                <h3>Shop Logo, Details &amp; App Data</h3>
+                <div className="settings-shop-preview" onClick={() => setShowShopInfoModal(true)}>
+                  <img
+                    src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+                    alt="Ramanlal Somachandas Patel - Indian Fashion"
+                    className="settings-shop-logo"
+                  />
+                  <div>
+                    <strong>{SHOP_NAME} • Ramanlal Somachandas Patel</strong>
+                    <p>Tap to view full logo &amp; shop details</p>
+                  </div>
+                </div>
+                {isShopFieldConfigured(SHOP_ADDRESS) && (
+                  <p className="settings-address-line">{SHOP_ADDRESS_EN}</p>
+                )}
+                <div className="settings-btn-row">
+                  <button type="button" className="btn-outline" onClick={() => setShowShopInfoModal(true)}>
+                    View Shop Info
+                  </button>
+                  <button type="button" className="btn-outline" onClick={() => openVisitShop()}>
+                    Visit Shop
+                  </button>
+                  <button type="button" className="btn-outline" onClick={() => fetchProducts(true)}>
+                    Refresh Catalog
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => {
+                      setWishlist([]);
+                      setMessage("Wishlist cleared");
+                      setTimeout(() => setMessage(""), 2500);
+                    }}
+                  >
+                    Clear Wishlist ({wishlist.length})
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+
       default:
         return null;
     }
@@ -1989,14 +2216,12 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       {/* Main Navigation Header */}
       <header className="site-header">
         <div className="header-inner">
-          <div
+          <button
+            type="button"
             className="brand-logo"
-            onClick={() => {
-              setCategoryFilter("all");
-              setFabricFilter("all");
-              setSearchTerm("");
-              navigateToTab("products");
-            }}
+            aria-label="Open Indian Garment shop logo and details"
+            title="Click to view Shop Logo & Store Details"
+            onClick={() => setShowShopInfoModal(true)}
           >
             <img
               src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
@@ -2007,7 +2232,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               <h1>INDIAN GARMENT</h1>
               <span>AUTHENTIC ETHNIC & MODERN MENSWEAR</span>
             </div>
-          </div>
+          </button>
 
           <nav className="main-nav">
             <ul>
@@ -2055,6 +2280,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               >
                 Shirts
               </li>
+              <li
+                className={categoryFilter === "T-shirts" && activeTab === "products" ? "active" : ""}
+                onClick={() => {
+                  setCategoryFilter("T-shirts");
+                  navigateToTab("products", { scrollToCatalog: true });
+                }}
+              >
+                T-shirts
+              </li>
             </ul>
           </nav>
 
@@ -2072,6 +2306,13 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               onClick={() => navigateToTab("orders")}
             >
               Orders
+            </button>
+
+            <button
+              className="utility-btn hide-on-mobile"
+              onClick={() => navigateToTab("settings")}
+            >
+              Settings
             </button>
 
             {isAdmin && onReturnToAdmin && (
@@ -2109,6 +2350,98 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         </div>
       </main>
 
+      {showShopInfoModal && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shop Logo and Details"
+          onClick={() => setShowShopInfoModal(false)}
+        >
+          <div className="modal-content shop-info-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="close-details"
+              onClick={() => setShowShopInfoModal(false)}
+              aria-label="Close Shop Details"
+            >
+              ✕
+            </button>
+
+            <div className="shop-info-hero">
+              <div className="shop-info-logo-frame">
+                <img
+                  src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+                  alt="Ramanlal Somachandas Patel - Indian Fashion Logo"
+                  className="shop-info-large-logo"
+                />
+              </div>
+              <span className="visit-eyebrow">Official Storefront Identity</span>
+              <h2>{SHOP_NAME} — Ramanlal Somachandas Patel</h2>
+              <p className="shop-info-tagline">
+                Authentic Ethnic &amp; Modern Menswear • Pure Cotton &amp; Linen Specialists
+              </p>
+            </div>
+
+            <div className="shop-info-details-grid">
+              <div className="shop-info-block">
+                <span className="spec-label">Collection</span>
+                <p>
+                  Kurtas, Shirts, Cord Sets, Pants, T-shirts, Men&apos;s Track Pants, Men&apos;s Shorts,
+                  Men&apos;s Pyjama &amp; Men&apos;s Cargo Pants (Cotton &amp; Linen)
+                </p>
+              </div>
+              {isShopFieldConfigured(SHOP_ADDRESS) && (
+                <div className="shop-info-block">
+                  <span className="spec-label">Shop Address</span>
+                  <p>{SHOP_ADDRESS_EN}</p>
+                  <p className="shop-info-gu">{SHOP_ADDRESS_GU}</p>
+                </div>
+              )}
+              <div className="shop-info-block">
+                <span className="spec-label">Contact &amp; Hours</span>
+                <p>Phone / WhatsApp: {SHOP_PHONE}</p>
+                {isShopFieldConfigured(SHOP_HOURS) && <p>Hours: {SHOP_HOURS}</p>}
+              </div>
+              <div className="shop-info-block">
+                <span className="spec-label">Delivery &amp; Return Policy</span>
+                <p>{DELIVERY_AVAILABILITY_NOTE}</p>
+                <p>2-Day Return for fit test only (tags intact)</p>
+              </div>
+            </div>
+
+            <div className="shop-info-actions">
+              <a className="btn-primary" href={`tel:${SHOP_PHONE}`}>Call Now</a>
+              <a
+                className="btn-outline"
+                href={`https://wa.me/91${SUPPORT_NUMBER}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                WhatsApp Us
+              </a>
+              {getShopDirectionsUrl() && (
+                <a
+                  className="btn-outline"
+                  href={getShopDirectionsUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Get Directions
+                </a>
+              )}
+              <button
+                type="button"
+                className="btn-try-in-shop"
+                onClick={() => openVisitShop()}
+              >
+                Visit Shop
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Store Footer */}
       <footer className="site-footer">
         <div className="footer-inner">
@@ -2144,6 +2477,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               </button>
               <button type="button" onClick={() => navigateToTab("orders")}>
                 Orders
+              </button>
+              <button type="button" onClick={() => navigateToTab("settings")}>
+                Settings
               </button>
             </div>
           </div>
@@ -2191,6 +2527,12 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           onClick={() => navigateToTab("orders")}
         >
           Orders
+        </button>
+        <button
+          className={activeTab === "settings" ? "active" : ""}
+          onClick={() => navigateToTab("settings")}
+        >
+          Settings
         </button>
       </nav>
     </>

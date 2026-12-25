@@ -9,7 +9,16 @@ const visitRequestSchema = new mongoose.Schema(
     category: {
       type: String,
       required: true,
-      enum: ["Kurta", "Cord Set", "Shirt"],
+      enum: [
+        "Kurta",
+        "Cord Set",
+        "Shirt",
+        "T-shirts",
+        "Men's Track Pants",
+        "Men's Shorts",
+        "Men's Pyjama",
+        "Men's Cargo Pants",
+      ],
     },
     productName: { type: String, default: "", trim: true, maxlength: 120 },
     message: { type: String, default: "", trim: true, maxlength: 500 },

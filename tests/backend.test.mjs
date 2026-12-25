@@ -322,6 +322,24 @@ test("validates visit requests strictly and escapes admin visit emails", async (
   assert.equal(valid.data.mobile, "9876543210");
   assert.equal(valid.data.category, "Cord Set");
 
+  for (const newCategory of [
+    "T-shirts",
+    "Men's Track Pants",
+    "Men's Shorts",
+    "Men's Pyjama",
+    "Men's Cargo Pants",
+  ]) {
+    const extraCat = validateVisitRequestPayload({
+      name: "Karan Patel",
+      mobile: "9876543210",
+      preferredDate: "2099-05-01",
+      preferredTime: "04:00 PM",
+      category: newCategory,
+    });
+    assert.equal(extraCat.error, undefined);
+    assert.equal(extraCat.data.category, newCategory);
+  }
+
   const prevAdmins = process.env.ADMIN_EMAILS;
   const prevResend = process.env.RESEND_API_KEY;
   const prevBrevo = process.env.BREVO_API_KEY;

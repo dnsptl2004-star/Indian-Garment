@@ -301,3 +301,36 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     postSpy.mockRestore();
   }
 });
+
+test("supports new menswear categories in cotton/linen, clickable logo shop modal, and Settings page", () => {
+  window.history.pushState({}, "", "/");
+  render(<App />);
+
+  // New categories & Cotton/Linen fabric pills on storefront
+  for (const label of [
+    "T-shirts",
+    "Men's Track Pants",
+    "Men's Shorts",
+    "Men's Pyjama",
+    "Men's Cargo Pants",
+    "Cotton",
+    "Linen",
+  ]) {
+    expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1);
+  }
+
+  // Click brand logo -> opens Shop Logo & Details modal
+  fireEvent.click(screen.getByLabelText(/Open Indian Garment shop logo and details/i));
+  const shopModal = screen.getByRole("dialog", { name: /Shop Logo and Details/i });
+  expect(within(shopModal).getByAltText(/Ramanlal Somachandas Patel/i)).toBeInTheDocument();
+  expect(within(shopModal).getByText(/Vadnagar, Gujarat - 384355/i)).toBeInTheDocument();
+  fireEvent.click(within(shopModal).getByLabelText(/Close Shop Details/i));
+
+  // Open Settings page & update default size preference
+  const settingsBtns = screen.getAllByRole("button", { name: "Settings" });
+  fireEvent.click(settingsBtns[0]);
+  expect(screen.getByRole("heading", { level: 2, name: "Settings" })).toBeInTheDocument();
+  const sizeSelect = screen.getByLabelText(/Default Garment Size/i);
+  fireEvent.change(sizeSelect, { target: { value: "XL" } });
+  expect(sizeSelect).toHaveValue("XL");
+});

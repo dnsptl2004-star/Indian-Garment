@@ -13,7 +13,16 @@ import {
   getShopDirectionsUrl,
 } from "./shopConfig";
 
-const ALLOWED_CATEGORIES = ["Kurta", "Cord Set", "Shirt"];
+const ALLOWED_CATEGORIES = [
+  "Kurta",
+  "Cord Set",
+  "Shirt",
+  "T-shirts",
+  "Men's Track Pants",
+  "Men's Shorts",
+  "Men's Pyjama",
+  "Men's Cargo Pants",
+];
 const TIME_SLOTS = [
   "10:30 AM",
   "12:00 PM",
