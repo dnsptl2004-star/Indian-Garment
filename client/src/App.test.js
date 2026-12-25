@@ -334,3 +334,22 @@ test("supports new menswear categories in cotton/linen, clickable logo shop moda
   fireEvent.change(sizeSelect, { target: { value: "XL" } });
   expect(sizeSelect).toHaveValue("XL");
 });
+
+test("always opens website with All Garments and All Fabrics active instead of Linen", () => {
+  localStorage.setItem(
+    "ig_user_prefs_v1",
+    JSON.stringify({ defaultSize: "M", preferredFabric: "Linen" })
+  );
+  window.history.pushState({}, "", "/");
+  try {
+    render(<App />);
+    const allCatsBtn = screen.getByRole("button", { name: "All Garments" });
+    const allFabricsBtn = screen.getByRole("button", { name: "All" });
+    const linenBtn = screen.getByRole("button", { name: "Linen" });
+    expect(allCatsBtn).toHaveClass("active");
+    expect(allFabricsBtn).toHaveClass("active");
+    expect(linenBtn).not.toHaveClass("active");
+  } finally {
+    localStorage.removeItem("ig_user_prefs_v1");
+  }
+});

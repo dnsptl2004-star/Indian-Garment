@@ -131,7 +131,6 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     const saved = readStoredJson(USER_PREFS_STORAGE_KEY, {});
     return {
       defaultSize: typeof saved?.defaultSize === "string" ? saved.defaultSize : "M",
-      preferredFabric: typeof saved?.preferredFabric === "string" ? saved.preferredFabric : "all",
     };
   });
   const [activeTab, setActiveTab] = useState(() => {
@@ -146,7 +145,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const [selectedSize, setSelectedSize] = useState(() => userPrefs.defaultSize || "M");
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [fabricFilter, setFabricFilter] = useState(() => userPrefs.preferredFabric || "all");
+  const [fabricFilter, setFabricFilter] = useState("all");
   const [sortBy, setSortBy] = useState("featured");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [wishlistOnly, setWishlistOnly] = useState(false);
@@ -1309,6 +1308,18 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       case "products":
         return (
           <>
+            {/* Editorial Hero Banner */}
+            <section className="store-hero-banner" aria-label="Indian Garment Collection">
+              <div className="hero-inner">
+                <span className="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>
+                <h2 className="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>
+                <p className="hero-subtitle">
+                  Explore pure handloom kurtas, tailored cord sets, and contemporary shirts —
+                  crafted for timeless comfort and everyday elegance.
+                </p>
+              </div>
+            </section>
+
             {/* How would you like to shop? */}
             <section className="shop-choice-section" aria-label="Shopping Options">
               <h2 className="shop-choice-heading">How would you like to shop?</h2>
@@ -2085,18 +2096,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 </div>
 
                 <div className="settings-field">
-                  <label htmlFor="pref-default-fabric">Preferred Fabric Filter</label>
+                  <label htmlFor="pref-default-fabric">Quick Fabric Filter (Session)</label>
                   <select
                     id="pref-default-fabric"
-                    value={userPrefs.preferredFabric}
+                    value={fabricFilter}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setUserPrefs((prev) => ({ ...prev, preferredFabric: val }));
                       setFabricFilter(val);
                       setMessage(
                         val === "all"
-                          ? "Showing all fabrics by default"
-                          : `Preferred fabric set to ${val}`
+                          ? "Showing all fabrics"
+                          : `Filtering catalog by ${val}`
                       );
                       setTimeout(() => setMessage(""), 2500);
                     }}
