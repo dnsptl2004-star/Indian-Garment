@@ -430,45 +430,46 @@ test("supports multiple photos per garment on cards and interactive modal galler
     },
   ];
 
-  const prevFetch = global.fetch;
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => [],
-  }));
+  const getSpy = jest.spyOn(authApi, "get").mockImplementation((url) => {
+    if (String(url).includes("/products")) {
+      return Promise.resolve({ data: multiPhotoProducts });
+    }
+    return Promise.resolve({ data: [] });
+  });
+
+  window.history.pushState({}, "", "/");
 
   try {
     render(
       <Dashboard
-        products={multiPhotoProducts}
-        productsLoading={false}
         user={null}
+        onLogout={() => {}}
         onLogin={() => {}}
       />
     );
 
-    expect(screen.getByText(/📷 3/)).toBeInTheDocument();
+    expect(await screen.findByText(/📷 3/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Linen Bandhgala Kurta"));
     const dialog = await screen.findByRole("dialog", { name: "Linen Bandhgala Kurta" });
-    const mainImg = within(dialog).getByAltText("Linen Bandhgala Kurta photo 1");
+    const mainImg = within(dialog).getByAltText("Linen Bandhgala Kurta — view 1");
     expect(mainImg).toHaveAttribute("src", "https://example.com/kurta-front.jpg");
     expect(within(dialog).getByText("1 / 3")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Next photo" }));
-    expect(within(dialog).getByAltText("Linen Bandhgala Kurta photo 2")).toHaveAttribute(
+    expect(within(dialog).getByAltText("Linen Bandhgala Kurta — view 2")).toHaveAttribute(
       "src",
       "https://example.com/kurta-side.jpg"
     );
     expect(within(dialog).getByText("2 / 3")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "View photo 3" }));
-    expect(within(dialog).getByAltText("Linen Bandhgala Kurta photo 3")).toHaveAttribute(
+    expect(within(dialog).getByAltText("Linen Bandhgala Kurta — view 3")).toHaveAttribute(
       "src",
       "https://example.com/kurta-back.jpg"
     );
     expect(within(dialog).getByText("3 / 3")).toBeInTheDocument();
   } finally {
-    global.fetch = prevFetch;
+    getSpy.mockRestore();
   }
 });
