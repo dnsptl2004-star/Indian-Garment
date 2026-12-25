@@ -247,7 +247,9 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     ).toBeGreaterThanOrEqual(2);
 
     // Open product detail modal & check delivery pincode box
-    fireEvent.click(await screen.findByText("Royal Silk Kurta"));
+    const kurtaCardHeading = await screen.findByText("Royal Silk Kurta");
+    expect(screen.queryByText(/Quick Add/i)).not.toBeInTheDocument();
+    fireEvent.click(kurtaCardHeading);
     const dialog = await screen.findByRole("dialog", { name: "Royal Silk Kurta" });
     const pinCheckInput = within(dialog).getByLabelText("Check delivery pincode");
     const checkBtn = within(dialog).getByRole("button", { name: "Check" });

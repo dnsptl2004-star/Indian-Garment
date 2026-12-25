@@ -1042,19 +1042,6 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           ) : discountPercent > 0 ? (
             <span className="badge-discount">-{discountPercent}%</span>
           ) : null}
-
-          <div className="quick-add-overlay">
-            <button
-              className="quick-add-action-btn"
-              disabled={isOutOfStock}
-              onClick={(e) => {
-                e.stopPropagation();
-                addToCart(p);
-              }}
-            >
-              {isOutOfStock ? "Out of Stock" : "+ Quick Add"}
-            </button>
-          </div>
         </div>
 
         <div className="product-body">
