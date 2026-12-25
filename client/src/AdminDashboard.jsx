@@ -1,0 +1,1544 @@
+import React, { useEffect, useState, useCallback, useMemo } from "react";
+import "./AdminDashboard.css";
+import {
+  authApi,
+  FALLBACK_GARMENT_IMAGE,
+  resolveOrderItemImage,
+  buildGoogleMapsUrl,
+  buildOrderWhatsAppUrl,
+  shareProductLink,
+} from "./api";
+
+const ADMIN_CACHE_KEY = "ig_admin_cache_v1";
+const LEGACY_SESSION_CACHE_KEY = "ig_admin_cache";
+const STORE_PRODUCTS_CACHE_KEY = "ig_products_cache_v2";
+
+const readAdminCache = () => {
+  try {
+    const raw =
+      localStorage.getItem(ADMIN_CACHE_KEY) ||
+      sessionStorage.getItem(LEGACY_SESSION_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+    const storeProductsRaw = localStorage.getItem(STORE_PRODUCTS_CACHE_KEY);
+    if (storeProductsRaw) {
+      const storeProducts = JSON.parse(storeProductsRaw);
+      if (Array.isArray(storeProducts) && storeProducts.length > 0) {
+        return { products: storeProducts };
+      }
+    }
+    return {};
+  } catch {
+    return {};
+  }
+};
+
+function AdminDashboard({ user, onLogout, onSwitchToStore }) {
+  const initialCache = useMemo(readAdminCache, []);
+  const [tab, setTab] = useState("summary");
+  const [summary, setSummary] = useState(initialCache.summary || {});
+  const [users, setUsers] = useState(initialCache.users || []);
+  const [products, setProducts] = useState(initialCache.products || []);
+  const [orders, setOrders] = useState(initialCache.orders || []);
+  const [visitRequests, setVisitRequests] = useState(initialCache.visitRequests || []);
+  const [message, setMessage] = useState("");
+  const [copiedProductId, setCopiedProductId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [editingId, setEditingId] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [productCategoryFilter, setProductCategoryFilter] = useState("all");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [productVisibleCount, setProductVisibleCount] = useState(25);
+  const [orderVisibleCount, setOrderVisibleCount] = useState(25);
+  const [previewImage, setPreviewImage] = useState(null);
+  const bootstrappedRef = React.useRef(false);
+
+  useEffect(() => {
+    if (!previewImage) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setPreviewImage(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewImage]);
+
+  const openImagePreview = (src, title, subtitle = "") => {
+    if (!src) return;
+    const highResSrc =
+      typeof src === "string" && src.includes("images.unsplash.com")
+        ? src.replace(/([?&])w=\d+/i, "$1w=1200").replace(/([?&])q=\d+/i, "$1q=90")
+        : src;
+    setPreviewImage({ src: highResSrc, title: title || "Garment Preview", subtitle });
+  };
+
+  const categories = [
+    "Kurta",
+    "Shirt",
+    "Cord Set",
+    "Pant",
+  ];
+
+  const standardSizes = ["S", "M", "L", "XL", "XXL", "3XL", "30", "32", "34", "36", "38", "Free Size"];
+
+  const initialForm = {
+    name: "",
+    category: "Kurta",
+    price: "",
+    discountPrice: "",
+    brand: "Indian Garment",
+    fabric: "Pure Cotton",
+    sizes: ["S", "M", "L", "XL"],
+    img: "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000",
+    description: "",
+    inStock: true,
+  };
+
+  const [form, setForm] = useState(initialForm);
+
+  const saveAdminCache = useCallback((patch) => {
+    try {
+      const current = readAdminCache();
+      const sanitizeList = (list) =>
+        Array.isArray(list)
+          ? list.slice(0, 60).map((item) => {
+              if (!item || typeof item !== "object") return item;
+              if (typeof item.img === "string" && item.img.startsWith("data:image/")) {
+                return { ...item, img: "" };
+              }
+              return item;
+            })
+          : list;
+      const cleanPatch = { ...patch };
+      if (cleanPatch.products) cleanPatch.products = sanitizeList(cleanPatch.products);
+      localStorage.setItem(ADMIN_CACHE_KEY, JSON.stringify({ ...current, ...cleanPatch }));
+    } catch {}
+  }, []);
+
+  const loadBootstrap = useCallback(async (showSpinner = false) => {
+    try {
+      if (showSpinner) setLoading(true);
+      let data = null;
+      const prefetched = window.__PREFETCH_ADMIN_BOOTSTRAP__;
+      const prefetchedAt = window.__PREFETCH_ADMIN_BOOTSTRAP_AT__ || 0;
+      if (prefetched && Date.now() - prefetchedAt < 10000) {
+        window.__PREFETCH_ADMIN_BOOTSTRAP__ = null;
+        data = await prefetched;
+      }
+      if (!data) {
+        const res = await authApi.get(`/admin/bootstrap`);
+        data = res.data;
+      }
+      if (data) {
+        const nextSummary = data.summary || {};
+        const nextUsers = Array.isArray(data.users) ? data.users : [];
+        const nextProducts = Array.isArray(data.products) ? data.products : [];
+        const nextOrders = Array.isArray(data.orders) ? data.orders : [];
+        const nextVisits = Array.isArray(data.visitRequests) ? data.visitRequests : [];
+        setSummary(nextSummary);
+        setUsers(nextUsers);
+        setProducts(nextProducts);
+        setOrders(nextOrders);
+        setVisitRequests(nextVisits);
+        saveAdminCache({
+          summary: nextSummary,
+          users: nextUsers,
+          products: nextProducts,
+          orders: nextOrders,
+          visitRequests: nextVisits,
+        });
+      }
+    } catch (err) {
+      // Fallback to individual endpoints if bootstrap is unavailable
+      try {
+        const [sRes, pRes, uRes, oRes, vRes] = await Promise.all([
+          authApi.get(`/admin/summary`),
+          authApi.get(`/admin/products`),
+          authApi.get(`/admin/users`),
+          authApi.get(`/admin/orders`),
+          authApi.get(`/admin/visit-requests`).catch(() => ({ data: [] })),
+        ]);
+        const nextSummary = sRes.data || {};
+        const nextProducts = Array.isArray(pRes.data) ? pRes.data : (pRes.data?.products || []);
+        const nextUsers = Array.isArray(uRes.data) ? uRes.data : [];
+        const nextOrders = Array.isArray(oRes.data) ? oRes.data : [];
+        const nextVisits = Array.isArray(vRes.data) ? vRes.data : [];
+        setSummary(nextSummary);
+        setProducts(nextProducts);
+        setUsers(nextUsers);
+        setOrders(nextOrders);
+        setVisitRequests(nextVisits);
+        saveAdminCache({
+          summary: nextSummary,
+          users: nextUsers,
+          products: nextProducts,
+          orders: nextOrders,
+          visitRequests: nextVisits,
+        });
+      } catch (err2) {
+        setMessage("❌ " + (err2.response?.data?.error || err2.message));
+      }
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  }, [saveAdminCache]);
+
+  const loadSummary = useCallback(async () => {
+    try {
+      const { data } = await authApi.get(`/admin/summary`);
+      setSummary(data || {});
+      saveAdminCache({ summary: data || {} });
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    }
+  }, [saveAdminCache]);
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const { data } = await authApi.get(`/admin/users`);
+      const list = Array.isArray(data) ? data : [];
+      setUsers(list);
+      saveAdminCache({ users: list });
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    }
+  }, [saveAdminCache]);
+
+  const loadProducts = useCallback(async () => {
+    try {
+      const { data } = await authApi.get(`/admin/products`);
+      const list = Array.isArray(data) ? data : (data?.products || []);
+      setProducts(list);
+      saveAdminCache({ products: list });
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    }
+  }, [saveAdminCache]);
+
+  const loadOrders = useCallback(async () => {
+    try {
+      const { data } = await authApi.get(`/admin/orders`);
+      const list = Array.isArray(data) ? data : [];
+      setOrders(list);
+      saveAdminCache({ orders: list });
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    }
+  }, [saveAdminCache]);
+
+  const loadVisitRequests = useCallback(async () => {
+    try {
+      const { data } = await authApi.get(`/admin/visit-requests`);
+      const list = Array.isArray(data) ? data : [];
+      setVisitRequests(list);
+      saveAdminCache({ visitRequests: list });
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    }
+  }, [saveAdminCache]);
+
+  useEffect(() => {
+    if (!bootstrappedRef.current) {
+      bootstrappedRef.current = true;
+      loadBootstrap(!initialCache.summary && !initialCache.products);
+    }
+  }, [loadBootstrap, initialCache.summary, initialCache.products]);
+
+  const handleChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    setForm((prev) => ({
+      ...prev,
+      [name]: type === "checkbox" ? checked : value,
+    }));
+  };
+
+  const toggleSize = (sizeOption) => {
+    setForm((prev) => {
+      const exists = prev.sizes.includes(sizeOption);
+      const updated = exists
+        ? prev.sizes.filter((s) => s !== sizeOption)
+        : [...prev.sizes, sizeOption];
+      return { ...prev, sizes: updated };
+    });
+  };
+
+  const resetForm = () => {
+    setEditingId("");
+    setForm(initialForm);
+  };
+
+  const handleEdit = (product) => {
+    setEditingId(product._id);
+    let sizeArr = [];
+    if (Array.isArray(product.size)) {
+      sizeArr = product.size;
+    } else if (Array.isArray(product.edition)) {
+      sizeArr = product.edition;
+    } else if (typeof product.size === "string") {
+      sizeArr = product.size.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+
+    setForm({
+      name: product.name || "",
+      category: product.category || "Kurta",
+      price: product.price || "",
+      discountPrice: product.discountPrice || "",
+      brand: product.brand || "Indian Garment",
+      fabric: product.fabric || product.platform || "Pure Cotton",
+      sizes: sizeArr.length > 0 ? sizeArr : ["S", "M", "L", "XL"],
+      img: product.img || "",
+      description: product.description || "",
+      inStock: product.inStock !== false,
+    });
+    setTab("products");
+    setTimeout(() => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }, 60);
+  };
+
+  const invalidateStorefrontCache = () => {
+    if (typeof window !== "undefined") window.__PREFETCH_PRODUCTS__ = null;
+    try {
+      localStorage.removeItem("ig_products_cache_v2");
+      localStorage.removeItem("ig_products_cache");
+    } catch {}
+  };
+
+  const handleShareAdminProduct = async (product) => {
+    const result = await shareProductLink(product);
+    if (result.method === "cancelled") return;
+    const pid = String(product?._id || "");
+    setCopiedProductId(pid);
+    setTimeout(() => {
+      setCopiedProductId((prev) => (prev === pid ? "" : prev));
+    }, 2500);
+    setMessage(
+      result.method === "copied"
+        ? `✅ Product link copied: ${result.url}`
+        : result.method === "shared"
+          ? `✅ Product link shared: ${result.url}`
+          : `🔗 Product link: ${result.url}`
+    );
+  };
+
+  const submitProduct = async (e) => {
+    if (e) e.preventDefault();
+    if (!form.name || !form.price) {
+      setMessage("❌ Product name and price are required");
+      return;
+    }
+    if (Number(form.price) <= 0 || Number.isNaN(Number(form.price))) {
+      setMessage("❌ Product price must be greater than ₹0");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const payload = {
+        name: form.name.trim(),
+        category: form.category,
+        price: Number(form.price),
+        discountPrice: form.discountPrice ? Number(form.discountPrice) : 0,
+        brand: form.brand.trim() || "Indian Garment",
+        fabric: form.fabric.trim(),
+        size: form.sizes.length > 0 ? form.sizes : ["Free Size"],
+        edition: form.sizes.length > 0 ? form.sizes : ["Free Size"],
+        img: form.img.trim() || "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000",
+        description: form.description.trim(),
+        inStock: Boolean(form.inStock),
+      };
+
+      if (editingId && editingId !== "new") {
+        await authApi.put(`/admin/products/${editingId}`, payload);
+        setMessage("✅ Garment updated successfully! Changes are live on the storefront.");
+      } else {
+        await authApi.post(`/admin/products`, payload);
+        setMessage("✅ New garment added to catalog! Changes are live on the storefront.");
+      }
+
+      invalidateStorefrontCache();
+      await Promise.all([loadProducts(), loadSummary()]);
+      resetForm();
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (file.size > 15 * 1024 * 1024) {
+      setMessage("❌ Product image too large (max 15MB)");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const formData = new FormData();
+      formData.append("image", file);
+      const { data } = await authApi.post("/admin/upload", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      const apiBase = process.env.REACT_APP_API_URL || "https://indian-garment-5dyf.onrender.com";
+      const fullUrl = data.imageUrl?.startsWith("http")
+        ? data.imageUrl
+        : `${apiBase}${data.imageUrl}`;
+      setForm((prev) => ({ ...prev, img: fullUrl }));
+      setMessage("✅ Garment image uploaded successfully");
+    } catch (err) {
+      // Compress uploaded image via canvas before storing so catalog loads stay fast
+      const imgEl = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      imgEl.onload = () => {
+        try {
+          const maxW = 900;
+          const scale = imgEl.width > maxW ? maxW / imgEl.width : 1;
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(imgEl.width * scale);
+          canvas.height = Math.round(imgEl.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL("image/webp", 0.84);
+          setForm((prev) => ({
+            ...prev,
+            img: compressed.startsWith("data:image/webp") ? compressed : canvas.toDataURL("image/jpeg", 0.84),
+          }));
+          setMessage("✅ Image optimized and loaded");
+        } catch {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            setForm((prev) => ({ ...prev, img: reader.result }));
+            setMessage("✅ Image loaded locally");
+          };
+          reader.readAsDataURL(file);
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
+      imgEl.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setForm((prev) => ({ ...prev, img: reader.result }));
+          setMessage("✅ Image loaded locally");
+        };
+        reader.readAsDataURL(file);
+      };
+      imgEl.src = objectUrl;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteProduct = async (id, name) => {
+    if (!window.confirm(`Are you sure you want to delete "${name || "this garment"}" from the catalog?`)) return;
+    try {
+      setLoading(true);
+      await authApi.delete(`/admin/products/${id}`);
+      setMessage("✅ Garment removed from catalog");
+      invalidateStorefrontCache();
+      await Promise.all([loadProducts(), loadSummary()]);
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateUserRole = async (id, role) => {
+    try {
+      setLoading(true);
+      await authApi.patch(`/admin/users/${id}/role`, { role });
+      setMessage("✅ Customer role updated");
+      await loadUsers();
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteUser = async (id, label) => {
+    if (!window.confirm(`Delete user "${label || "this account"}"? This action cannot be undone.`)) return;
+    try {
+      setLoading(true);
+      await authApi.delete(`/admin/users/${id}`);
+      setMessage("✅ Customer account deleted");
+      await Promise.all([loadUsers(), loadSummary()]);
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleStock = async (product) => {
+    try {
+      setLoading(true);
+      const nextInStock = product.inStock === false;
+      await authApi.put(`/admin/products/${product._id}`, { inStock: nextInStock });
+      invalidateStorefrontCache();
+      setMessage(`✅ "${product.name}" marked ${nextInStock ? "In Stock" : "Sold Out"}`);
+      await Promise.all([loadProducts(), loadSummary()]);
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredAdminProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      const matchesCat = productCategoryFilter === "all" || p.category === productCategoryFilter;
+      const matchesQ =
+        !q ||
+        (p.name || "").toLowerCase().includes(q) ||
+        (p.brand || "").toLowerCase().includes(q) ||
+        (p.fabric || "").toLowerCase().includes(q) ||
+        (p.category || "").toLowerCase().includes(q);
+      return matchesCat && matchesQ;
+    });
+  }, [products, productSearch, productCategoryFilter]);
+
+  const filteredAdminOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      const status = (o.orderStatus || "pending").toLowerCase();
+      const matchesStatus = orderStatusFilter === "all" || status === orderStatusFilter;
+      const matchesQ =
+        !q ||
+        (o._id || "").toLowerCase().includes(q) ||
+        (o.user?.name || "").toLowerCase().includes(q) ||
+        (o.user?.email || "").toLowerCase().includes(q) ||
+        (o.shippingAddress?.fullName || "").toLowerCase().includes(q) ||
+        (o.shippingAddress?.phone || "").toLowerCase().includes(q);
+      return matchesStatus && matchesQ;
+    });
+  }, [orders, orderSearch, orderStatusFilter]);
+
+  const productImageById = useMemo(() => {
+    const map = {};
+    for (const p of products) {
+      if (p?._id && p?.img) map[String(p._id)] = p.img;
+    }
+    return map;
+  }, [products]);
+
+  const updateOrderStatus = async (id, statusField, value) => {
+    try {
+      setLoading(true);
+      await authApi.patch(`/admin/orders/${id}/status`, { [statusField]: value });
+      setMessage("✅ Order updated");
+      await Promise.all([loadOrders(), loadSummary()]);
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteOrder = async (id) => {
+    const shortId = String(id || "").slice(-8).toUpperCase();
+    if (!window.confirm(`Permanently delete order #${shortId}? This action cannot be undone.`)) return;
+    try {
+      setLoading(true);
+      await authApi.delete(`/admin/orders/${id}`);
+      setMessage(`✅ Order #${shortId} deleted`);
+      await Promise.all([loadOrders(), loadSummary()]);
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateVisitStatus = async (id, status) => {
+    try {
+      setLoading(true);
+      await authApi.patch(`/admin/visit-requests/${id}/status`, { status });
+      setMessage("✅ Visit request updated");
+      await loadVisitRequests();
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteVisitRequest = async (id) => {
+    if (!window.confirm("Delete this visit request?")) return;
+    try {
+      setLoading(true);
+      await authApi.delete(`/admin/visit-requests/${id}`);
+      setMessage("✅ Visit request deleted");
+      await loadVisitRequests();
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const testStoreEmail = async () => {
+    try {
+      setLoading(true);
+      const { data } = await authApi.post("/admin/test-email");
+      if (data?.result?.status === "sent") {
+        setMessage(`✅ Test email sent to ${data.target} via ${data.result.provider}`);
+      } else {
+        setMessage(`⚠️ Email ${data?.result?.status || "failed"}: ${data?.result?.error || data?.result?.reason || "Check Render env vars"}`);
+      }
+    } catch (err) {
+      setMessage("❌ " + (err.response?.data?.error || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="admin-shell">
+      <aside className="admin-sidebar">
+        <div className="admin-brand-header">
+          <div className="admin-brand-identity">
+            <img
+              src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+              alt="Ramanlal Somachandas Patel - Indian Fashion"
+              className="admin-brand-logo-img"
+            />
+            <div>
+              <h1>Indian Garment</h1>
+              <p className="admin-tagline">Store Management</p>
+            </div>
+          </div>
+          <div className="sidebar-mobile-actions">
+            {onSwitchToStore && (
+              <button className="btn-storefront-mobile" onClick={onSwitchToStore}>
+                Storefront →
+              </button>
+            )}
+            <button className="btn-logout-mobile" onClick={onLogout}>
+              Sign Out
+            </button>
+          </div>
+        </div>
+
+        <nav className="admin-nav">
+          <button className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>
+            <span className="nav-pill-dot" />
+            <span>Analytics</span>
+          </button>
+          <button className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>
+            <span className="nav-pill-dot" />
+            <span>Garments ({products.length})</span>
+          </button>
+          <button className={tab === "customers" || tab === "users" ? "active" : ""} onClick={() => setTab("users")}>
+            <span className="nav-pill-dot" />
+            <span>Customers ({users.length})</span>
+          </button>
+          <button className={tab === "orders" ? "active" : ""} onClick={() => setTab("orders")}>
+            <span className="nav-pill-dot" />
+            <span>Orders ({orders.length})</span>
+          </button>
+          <button className={tab === "visits" ? "active" : ""} onClick={() => setTab("visits")}>
+            <span className="nav-pill-dot" />
+            <span>Visits ({visitRequests.length})</span>
+          </button>
+          {onSwitchToStore && (
+            <button className="view-store-sidebar-btn" onClick={onSwitchToStore}>
+              <span>View Storefront →</span>
+            </button>
+          )}
+        </nav>
+
+        <button className="logout-btn" onClick={onLogout}>
+          <span>Sign Out</span>
+        </button>
+      </aside>
+
+      <main className="admin-content">
+        <header className="admin-topbar">
+          <div>
+            <h2>Store Admin Dashboard</h2>
+            <p className="admin-user-info">Logged in as {user?.name || "Admin"} ({user?.email || "admin@indiangarment.com"})</p>
+          </div>
+          <div className="topbar-actions-group">
+            {onSwitchToStore && (
+              <button className="btn-preview-store" onClick={onSwitchToStore}>
+                View Live Storefront →
+              </button>
+            )}
+            <div className="admin-badge">Admin Privileges Active</div>
+          </div>
+        </header>
+
+        {message && <div className="admin-message">{message}</div>}
+        {loading && <div className="admin-message loading">Syncing with cloud database...</div>}
+
+        {/* SUMMARY / ANALYTICS TAB */}
+        {tab === "summary" && (
+          <div className="summary-tab">
+            <div className="summary-grid">
+              <div className="stat-card">
+                <div className="stat-data">
+                  <h3>Total Customers</h3>
+                  <p>{summary.users || users.length || 0}</p>
+                </div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-data">
+                  <h3>Active Garments</h3>
+                  <p>{summary.products || products.length || 0}</p>
+                </div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-data">
+                  <h3>Customer Orders</h3>
+                  <p>{summary.orders || orders.length || 0}</p>
+                </div>
+              </div>
+              <div className="stat-card highlight">
+                <div className="stat-data">
+                  <h3>Total Revenue</h3>
+                  <p>₹{Number(summary.revenue || 0).toLocaleString("en-IN")}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="quick-actions-card">
+              <h3>Quick Store Actions</h3>
+              <div className="quick-action-buttons">
+                <button
+                  className="btn-gold"
+                  onClick={() => {
+                    resetForm();
+                    setEditingId("new");
+                    setTab("products");
+                    setTimeout(() => {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }, 60);
+                  }}
+                >
+                  + Add New Garment
+                </button>
+                <button className="btn-crimson" onClick={() => setTab("orders")}>
+                  View Recent Orders ({orders.length})
+                </button>
+                <button className="btn-secondary" onClick={() => setTab("products")}>
+                  Manage Inventory
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PRODUCTS / GARMENTS TAB */}
+        {tab === "products" && (
+          <div className="table-card">
+            <div className="panel-header">
+              <div>
+                <h3>Garment Inventory & Catalog</h3>
+                <p>Manage kurtas, cord sets, shirts, pants, fabrics, sizes, and pricing.</p>
+              </div>
+              <button
+                className="btn-gold"
+                onClick={() => {
+                  resetForm();
+                  setEditingId("new");
+                  setTimeout(() => {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }, 60);
+                }}
+              >
+                + Add New Garment
+              </button>
+            </div>
+
+            {/* ADD / EDIT GARMENT MODAL FORM */}
+            {editingId && (
+              <div className="admin-edit-modal-box fade-in">
+                <div className="modal-header-row">
+                  <h4>{editingId === "new" ? "Add New Garment to Collection" : "Edit Garment Details"}</h4>
+                  <button className="close-corner-btn" onClick={resetForm}>✕</button>
+                </div>
+
+                <form onSubmit={submitProduct} className="garment-form-grid">
+                  <div className="input-group">
+                    <label>Garment Title *</label>
+                    <input
+                      name="name"
+                      placeholder="e.g. Royal Maroon Silk Kurta"
+                      value={form.name}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+
+                  <div className="input-group">
+                    <label>Category</label>
+                    <select name="category" value={form.category} onChange={handleChange}>
+                      {categories.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="input-group">
+                    <label>Fabric</label>
+                    <input
+                      name="fabric"
+                      placeholder="e.g. Pure Cotton, Banarasi Silk, Linen"
+                      value={form.fabric}
+                      onChange={handleChange}
+                    />
+                  </div>
+
+                  <div className="input-group">
+                    <label>Brand / Artisan</label>
+                    <input
+                      name="brand"
+                      placeholder="e.g. FabIndia, Manyavar, Indian Garment"
+                      value={form.brand}
+                      onChange={handleChange}
+                    />
+                  </div>
+
+                  <div className="input-group">
+                    <label>Price (₹) *</label>
+                    <input
+                      name="price"
+                      type="number"
+                      placeholder="e.g. 1999"
+                      value={form.price}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+
+                  <div className="input-group">
+                    <label>Discount / Sale Price (₹)</label>
+                    <input
+                      name="discountPrice"
+                      type="number"
+                      placeholder="e.g. 1499 (optional)"
+                      value={form.discountPrice}
+                      onChange={handleChange}
+                    />
+                  </div>
+
+                  {/* SIZES SELECTOR */}
+                  <div className="input-group full">
+                    <label>Available Sizes</label>
+                    <div className="sizes-checkbox-grid">
+                      {standardSizes.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          className={`size-pill-btn ${form.sizes.includes(s) ? "selected" : ""}`}
+                          onClick={() => toggleSize(s)}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* PRODUCT IMAGE SECTION */}
+                  <div className="input-group full cover-art-section">
+                    <label>Garment Photograph</label>
+                    <div className="cover-art-flex">
+                      {form.img && (
+                        <img
+                          src={form.img}
+                          alt="Garment Preview"
+                          className="cover-preview-img"
+                          onError={(e) => {
+                            e.target.src = "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000";
+                          }}
+                        />
+                      )}
+                      <div className="cover-art-inputs">
+                        <input
+                          name="img"
+                          placeholder="Paste image URL (https://...)"
+                          value={form.img}
+                          onChange={handleChange}
+                        />
+                        <div className="file-upload-row">
+                          <label className="file-browse-btn">
+                            📷 Upload Image from Device
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleImageUpload}
+                              style={{ display: "none" }}
+                            />
+                          </label>
+                          <span className="file-hint">JPG, PNG, WebP (Max 15 MB)</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="input-group full">
+                    <label>Description & Styling Notes</label>
+                    <textarea
+                      name="description"
+                      rows={3}
+                      placeholder="Weave details, craftsmanship, embroidery, styling tips, wash care..."
+                      value={form.description}
+                      onChange={handleChange}
+                    />
+                  </div>
+
+                  <div className="input-group full">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        name="inStock"
+                        checked={form.inStock}
+                        onChange={handleChange}
+                      />
+                      <span>Item is In Stock & Available for Order</span>
+                    </label>
+                  </div>
+
+                  <div className="form-submit-row">
+                    <button type="submit" className="btn-gold" disabled={loading}>
+                      {editingId === "new" ? "Add to Catalog" : "Save Changes"}
+                    </button>
+                    <button type="button" className="btn-secondary" onClick={resetForm}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* GARMENT FILTERS */}
+            <div className="admin-filter-bar">
+              <input
+                type="text"
+                className="admin-search-input"
+                placeholder="Search catalog by title, fabric, or brand..."
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+              />
+              <select
+                className="admin-filter-select"
+                value={productCategoryFilter}
+                onChange={(e) => setProductCategoryFilter(e.target.value)}
+              >
+                <option value="all">All Categories ({products.length})</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* GARMENT PRODUCTS TABLE */}
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Garment</th>
+                    <th>Category & Brand</th>
+                    <th>Fabric</th>
+                    <th>Sizes</th>
+                    <th>Price</th>
+                    <th>Stock</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAdminProducts.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: "center", padding: "40px" }}>
+                        {products.length === 0
+                          ? 'No garments in catalog yet. Click "+ Add New Garment" to create one.'
+                          : "No garments match your search or category filter."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAdminProducts.slice(0, productVisibleCount).map((p) => {
+                      const displaySizes = Array.isArray(p.size)
+                        ? p.size
+                        : Array.isArray(p.edition)
+                          ? p.edition
+                          : typeof p.size === "string"
+                            ? p.size.split(",")
+                            : ["Standard"];
+
+                      return (
+                        <tr key={p._id}>
+                          <td data-label="Garment">
+                            <div className="garment-cell">
+                              <img
+                                src={p.img}
+                                alt={p.name}
+                                className="admin-product-thumb admin-thumb-clickable"
+                                title="Click to view full screen"
+                                loading="eager"
+                                decoding="async"
+                                onClick={() =>
+                                  openImagePreview(
+                                    p.img,
+                                    p.name,
+                                    `${p.category || "Garment"} • ₹${Number(p.price || 0).toLocaleString("en-IN")}`
+                                  )
+                                }
+                                onError={(e) => {
+                                  e.target.src = FALLBACK_GARMENT_IMAGE;
+                                }}
+                              />
+                              <div>
+                                <strong>{p.name}</strong>
+                              </div>
+                            </div>
+                          </td>
+                          <td data-label="Category">
+                            <div className="cell-value">
+                              <span className="garment-badge">{p.category || "Garment"}</span>
+                              <span className="sub-text">{p.brand || "Indian Garment"}</span>
+                            </div>
+                          </td>
+                          <td data-label="Fabric">
+                            <div className="cell-value">
+                              <span>{p.fabric || p.platform || "Handloom"}</span>
+                            </div>
+                          </td>
+                          <td data-label="Sizes">
+                            <div className="cell-value">
+                              <div className="sizes-mini-list">
+                                {displaySizes.slice(0, 4).map((s, idx) => (
+                                  <span key={idx} className="size-badge-small">{String(s).trim()}</span>
+                                ))}
+                                {displaySizes.length > 4 && (
+                                  <span className="size-badge-small">+{displaySizes.length - 4}</span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td data-label="Price">
+                            <div className="cell-value price-group">
+                              <strong>₹{(p.discountPrice || p.price || 0).toLocaleString()}</strong>
+                              {p.discountPrice && p.discountPrice < p.price && (
+                                <span className="discount-strike">₹{p.price.toLocaleString()}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td data-label="Stock">
+                            <div className="cell-value">
+                              <button
+                                type="button"
+                                className={`stock-status-btn ${p.inStock !== false ? "in" : "out"}`}
+                                onClick={() => toggleStock(p)}
+                                title="Click to toggle stock status"
+                              >
+                                {p.inStock !== false ? "In Stock" : "Sold Out"}
+                              </button>
+                            </div>
+                          </td>
+                          <td data-label="Actions">
+                            <div className="table-btn-group">
+                              <button
+                                type="button"
+                                className="btn-share-admin"
+                                onClick={() => handleShareAdminProduct(p)}
+                                title="Copy or share public garment link"
+                              >
+                                {copiedProductId === String(p._id) ? "Copied!" : "Share"}
+                              </button>
+                              <button className="btn-edit" onClick={() => handleEdit(p)}>Edit</button>
+                              <button className="btn-del" onClick={() => deleteProduct(p._id, p.name)}>Delete</button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {filteredAdminProducts.length > productVisibleCount && (
+              <div className="admin-load-more-row">
+                <span>
+                  Showing {productVisibleCount} of {filteredAdminProducts.length} garments
+                </span>
+                <button
+                  type="button"
+                  className="admin-load-more-btn"
+                  onClick={() => setProductVisibleCount((c) => c + 25)}
+                >
+                  Load 25 More Garments
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CUSTOMERS TAB */}
+        {tab === "users" && (
+          <div className="table-card">
+            <div className="panel-header">
+              <div>
+                <h3>Registered Customers ({users.length})</h3>
+                <p>View verified customer accounts and admin permissions.</p>
+              </div>
+            </div>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer Name</th>
+                    <th>Email Address</th>
+                    <th>Account Role</th>
+                    <th>Joined Date</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.length === 0 ? (
+                    <tr>
+                      <td colSpan="5" style={{ textAlign: "center", padding: "40px" }}>
+                        No registered customers found.
+                      </td>
+                    </tr>
+                  ) : (
+                    users.map((u) => {
+                      const isCurrentAdmin =
+                        (user?._id && u._id === user._id) ||
+                        (user?.email && u.email?.toLowerCase() === user.email.toLowerCase());
+                      return (
+                      <tr key={u._id}>
+                        <td data-label="Name">
+                          <strong>{u.name}</strong>
+                        </td>
+                        <td data-label="Email">
+                          <div className="cell-value">
+                            <span className="user-email-text">{u.email}</span>
+                          </div>
+                        </td>
+                        <td data-label="Role">
+                          <div className="cell-value">
+                            <select
+                              value={u.role || "user"}
+                              onChange={(e) => updateUserRole(u._id, e.target.value)}
+                              className={`role-select ${u.role === "admin" ? "role-admin" : "role-user"}`}
+                            >
+                              <option value="user">Customer (user)</option>
+                              <option value="admin">Store Admin (admin)</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td data-label="Joined">
+                          <div className="cell-value">
+                            {u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "-"}
+                          </div>
+                        </td>
+                        <td data-label="Actions">
+                          <div className="table-btn-group">
+                            <button
+                              type="button"
+                              className="btn-del"
+                              disabled={isCurrentAdmin}
+                              title={isCurrentAdmin ? "You cannot delete your active admin account" : "Delete user"}
+                              onClick={() => deleteUser(u._id, u.email || u.name)}
+                            >
+                              {isCurrentAdmin ? "Active" : "Delete"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ORDERS TAB */}
+        {tab === "orders" && (
+          <div className="table-card">
+            <div className="panel-header">
+              <div>
+                <h3>Customer Orders ({orders.length})</h3>
+                <p>Track order dispatch, address details, and payment verification.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading}
+                onClick={testStoreEmail}
+              >
+                📧 Test Store Gmail
+              </button>
+            </div>
+            <div className="admin-filter-bar">
+              <input
+                type="text"
+                className="admin-search-input"
+                placeholder="Search orders by ID, customer name, email, or phone..."
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+              />
+              <div className="admin-status-pills">
+                {["all", "pending", "confirmed", "shipped", "delivered", "cancelled"].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`admin-status-pill ${orderStatusFilter === st ? "active" : ""}`}
+                    onClick={() => setOrderStatusFilter(st)}
+                  >
+                    {st.charAt(0).toUpperCase() + st.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer & Order ID</th>
+                    <th>Items Ordered</th>
+                    <th>Delivery Address</th>
+                    <th>Payment</th>
+                    <th>Order Status</th>
+                    <th>Total</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAdminOrders.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: "center", padding: "40px" }}>
+                        {orders.length === 0 ? "No orders placed yet." : "No orders match your filter."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAdminOrders.slice(0, orderVisibleCount).map((o) => (
+                      <tr key={o._id} className="order-row">
+                        <td data-label="Customer">
+                          <div className="order-customer-header">
+                            <div>
+                              <strong>{o.user?.name || "Customer"}</strong>
+                              <div className="order-user-email">{o.user?.email || "-"}</div>
+                            </div>
+                            <div className="order-id-label">ID: {o._id.slice(-8).toUpperCase()}</div>
+                          </div>
+                        </td>
+                        <td data-label="Items">
+                          <div className="order-items-mini">
+                            {(o.items || []).map((item, idx) => {
+                              const thumbSrc = resolveOrderItemImage(item, productImageById);
+                              const itemSubtitle = `Size: ${item.size || item.edition || "Standard"} • Qty: ${item.quantity || 1}`;
+                              return (
+                                <div key={idx} className="admin-order-item">
+                                  <img
+                                    src={thumbSrc}
+                                    alt={item.name || "Garment"}
+                                    className="admin-order-thumb admin-thumb-clickable"
+                                    title="Click to view full screen"
+                                    loading="eager"
+                                    decoding="async"
+                                    onClick={() => openImagePreview(thumbSrc, item.name || "Ordered Garment", itemSubtitle)}
+                                    onError={(e) => {
+                                      e.currentTarget.onerror = null;
+                                      e.currentTarget.src = FALLBACK_GARMENT_IMAGE;
+                                    }}
+                                  />
+                                  <div className="admin-item-info">
+                                    <b>{item.name}</b>
+                                    <span className="admin-size-badge">
+                                      Size: {item.size || item.edition || "Standard"} × {item.quantity || 1}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td data-label="Address">
+                          <div className="address-block">
+                            <strong>{o.shippingAddress?.fullName || "-"}</strong>
+                            <div>Ph: {o.shippingAddress?.phone}</div>
+                            <div>{o.shippingAddress?.line1}</div>
+                            <div>
+                              {o.shippingAddress?.city}, {o.shippingAddress?.state} - {o.shippingAddress?.pincode}
+                            </div>
+                            {buildGoogleMapsUrl(o.shippingAddress) && (
+                              <a
+                                href={buildGoogleMapsUrl(o.shippingAddress)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="admin-map-link"
+                              >
+                                📍 View on Google Maps ↗
+                              </a>
+                            )}
+                            <div className="admin-contact-links">
+                              {buildOrderWhatsAppUrl(o, o.shippingAddress?.phone, "client") && (
+                                <a
+                                  href={buildOrderWhatsAppUrl(o, o.shippingAddress?.phone, "client")}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="admin-whatsapp-link"
+                                >
+                                  💬 WhatsApp Client
+                                </a>
+                              )}
+                              {o.user?.email && (
+                                <a
+                                  href={`mailto:${o.user.email}?subject=${encodeURIComponent(`Indian Garment Order #${o._id.slice(-8).toUpperCase()} (${(o.orderStatus || "pending").toUpperCase()})`)}`}
+                                  className="admin-email-link"
+                                >
+                                  📧 Email Client
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td data-label="Payment">
+                          <div className="cell-value">
+                            <div className="payment-method-badge">{o.paymentMethod?.toUpperCase() || "COD"}</div>
+                            <select
+                              className="status-select"
+                              value={o.paymentStatus || "pending"}
+                              onChange={(e) => updateOrderStatus(o._id, "paymentStatus", e.target.value)}
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="paid">Paid</option>
+                              <option value="failed">Failed</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td data-label="Status">
+                          <div className="cell-value">
+                            <select
+                              className={`status-select status-${o.orderStatus || "pending"}`}
+                              value={o.orderStatus || "pending"}
+                              onChange={(e) => updateOrderStatus(o._id, "orderStatus", e.target.value)}
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="confirmed">Confirmed</option>
+                              <option value="shipped">Shipped</option>
+                              <option value="delivered">Delivered</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td data-label="Total">
+                          <div className="cell-value order-total-value">
+                            <strong>₹{(o.totalAmount || 0).toLocaleString("en-IN")}</strong>
+                            {o.couponCode && Number(o.discountAmount || 0) > 0 && (
+                              <span className="admin-coupon-tag">
+                                {o.couponCode} (-₹{Number(o.discountAmount).toLocaleString("en-IN")})
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td data-label="Actions">
+                          <div className="table-btn-group">
+                            <button
+                              type="button"
+                              className="btn-del"
+                              onClick={() => deleteOrder(o._id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {filteredAdminOrders.length > orderVisibleCount && (
+              <div className="admin-load-more-row">
+                <span>
+                  Showing {orderVisibleCount} of {filteredAdminOrders.length} orders
+                </span>
+                <button
+                  type="button"
+                  className="admin-load-more-btn"
+                  onClick={() => setOrderVisibleCount((c) => c + 25)}
+                >
+                  Load 25 More Orders
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* SHOP VISIT REQUESTS TAB */}
+        {tab === "visits" && (
+          <div className="table-card">
+            <div className="panel-header">
+              <div>
+                <h3>Shop Visit Requests ({visitRequests.length})</h3>
+                <p>Track in-store try-on bookings, preferred dates, and email delivery status.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading}
+                onClick={loadVisitRequests}
+              >
+                ↻ Refresh Visits
+              </button>
+            </div>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Visitor &amp; Mobile</th>
+                    <th>Schedule</th>
+                    <th>Category / Garment</th>
+                    <th>Message</th>
+                    <th>Email Alert</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visitRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: "center", padding: "40px" }}>
+                        No shop visit requests submitted yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    visitRequests.map((v) => (
+                      <tr key={v._id}>
+                        <td data-label="Visitor">
+                          <div>
+                            <strong>{v.name}</strong>
+                            <div>+91 {v.mobile}</div>
+                            <div className="admin-contact-links">
+                              <a
+                                href={`https://wa.me/91${v.mobile}?text=${encodeURIComponent(
+                                  `Namaste ${v.name}, confirming your Indian Garment store visit on ${v.preferredDate} at ${v.preferredTime}.`
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="admin-whatsapp-link"
+                              >
+                                💬 WhatsApp
+                              </a>
+                              <a href={`tel:+91${v.mobile}`} className="admin-email-link">
+                                📞 Call
+                              </a>
+                            </div>
+                          </div>
+                        </td>
+                        <td data-label="Schedule">
+                          <div className="cell-value">
+                            <strong>{v.preferredDate}</strong>
+                            <div>{v.preferredTime}</div>
+                          </div>
+                        </td>
+                        <td data-label="Category">
+                          <div className="cell-value">
+                            <strong>{v.category}</strong>
+                            {v.productName && <div>Try: {v.productName}</div>}
+                          </div>
+                        </td>
+                        <td data-label="Message">
+                          <div className="cell-value">{v.message || "-"}</div>
+                        </td>
+                        <td data-label="Email Alert">
+                          <div className="cell-value">
+                            <span className={v.emailSent ? "admin-coupon-tag" : "payment-method-badge"}>
+                              {v.emailSent ? "Sent ✓" : "Saved (Email Failed)"}
+                            </span>
+                            {!v.emailSent && v.emailError && (
+                              <div className="order-user-email">{v.emailError}</div>
+                            )}
+                          </div>
+                        </td>
+                        <td data-label="Status">
+                          <div className="cell-value">
+                            <select
+                              className={`status-select status-${v.status || "pending"}`}
+                              value={v.status || "pending"}
+                              onChange={(e) => updateVisitStatus(v._id, e.target.value)}
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="confirmed">Confirmed</option>
+                              <option value="visited">Visited</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td data-label="Actions">
+                          <div className="table-btn-group">
+                            <button
+                              type="button"
+                              className="btn-del"
+                              onClick={() => deleteVisitRequest(v._id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {previewImage && (
+        <div
+          className="admin-lightbox-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewImage.title}
+          onClick={() => setPreviewImage(null)}
+        >
+          <div className="admin-lightbox-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="admin-lightbox-header">
+              <div>
+                <h4>{previewImage.title}</h4>
+                {previewImage.subtitle && <span>{previewImage.subtitle}</span>}
+              </div>
+              <button
+                type="button"
+                className="admin-lightbox-close"
+                aria-label="Close full screen preview"
+                onClick={() => setPreviewImage(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="admin-lightbox-body">
+              <img
+                src={previewImage.src}
+                alt={previewImage.title}
+                className="admin-lightbox-img"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = FALLBACK_GARMENT_IMAGE;
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default AdminDashboard;

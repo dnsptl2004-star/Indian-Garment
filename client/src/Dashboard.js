@@ -1,0 +1,2200 @@
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import "./Dashboard.css";
+import VisitShopPage from "./VisitShopPage";
+import {
+  SHOP_NAME,
+  SHOP_ADDRESS,
+  SHOP_ADDRESS_EN,
+  SHOP_ADDRESS_GU,
+  SHOP_PHONE,
+  SHOP_HOURS,
+  DELIVERY_AVAILABILITY_NOTE,
+  DELIVERY_RESTRICTION_MESSAGE,
+  isDeliveryPincodeAllowed,
+  isShopFieldConfigured,
+  isValidSixDigitPincode,
+} from "./shopConfig";
+import {
+  API_BASE,
+  authApi,
+  fetchOrders as fetchOrdersApi,
+  FALLBACK_GARMENT_IMAGE,
+  resolveOrderItemImage,
+  buildGoogleMapsUrl,
+  buildOrderWhatsAppUrl,
+  extractSharedProductId,
+  shareProductLink,
+} from "./api";
+
+const SUPPORT_NUMBER = "8866398458";
+
+const REMOVED_CATEGORIES = ["saree", "lehenga", "sherwani", "nehru jacket", "festive wear", "accessories"];
+
+// Standard Menswear Categories - Clean & Professional
+const defaultCats = [
+  "all",
+  "Kurta",
+  "Shirt",
+  "Cord Set",
+  "Pant",
+];
+
+const fabrics = ["all", "Cotton", "Silk", "Linen", "Chanderi", "Rayon", "Jacquard"];
+
+const PRODUCTS_CACHE_KEY = "ig_products_cache_v2";
+const CART_STORAGE_KEY = "ig_cart_v1";
+const WISHLIST_STORAGE_KEY = "ig_wishlist_v1";
+const DEFAULT_SIZES = ["S", "M", "L", "XL", "XXL"];
+
+export const getProductSizes = (product) => {
+  if (!product) return DEFAULT_SIZES;
+  const raw =
+    Array.isArray(product.size) && product.size.length > 0
+      ? product.size
+      : Array.isArray(product.edition) && product.edition.length > 0
+        ? product.edition
+        : typeof product.size === "string" && product.size.trim()
+          ? product.size.split(",")
+          : typeof product.edition === "string" && product.edition.trim()
+            ? product.edition.split(",")
+            : [];
+  const cleaned = [...new Set(raw.map((s) => String(s).trim()).filter(Boolean))];
+  return cleaned.length > 0 ? cleaned : DEFAULT_SIZES;
+};
+
+export const getCartItemSizes = (item, productsList) => {
+  const liveProduct = Array.isArray(productsList)
+    ? productsList.find((p) => p._id === item._id)
+    : null;
+  if (liveProduct) {
+    return getProductSizes(liveProduct);
+  }
+  if (Array.isArray(item.availableSizes) && item.availableSizes.length > 0) {
+    return [...new Set(item.availableSizes.map((s) => String(s).trim()).filter(Boolean))];
+  }
+  return item.size ? [item.size] : DEFAULT_SIZES;
+};
+
+const readStoredJson = (key, fallback) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const isRemovedCategory = (text = "") => {
+  const lower = String(text || "").toLowerCase();
+  return REMOVED_CATEGORIES.some((term) => lower.includes(term));
+};
+
+const filterGarmentCatalog = (list) =>
+  (Array.isArray(list) ? list : []).filter(
+    (p) => !isRemovedCategory(p.category) && !isRemovedCategory(p.name)
+  );
+
+const readCachedProducts = () => {
+  try {
+    localStorage.removeItem("ig_products_cache");
+    const parsed = readStoredJson(PRODUCTS_CACHE_KEY, []);
+    return filterGarmentCatalog(parsed);
+  } catch {
+    return [];
+  }
+};
+
+function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAdmin }) {
+  const [cart, setCart] = useState(() => {
+    const saved = readStoredJson(CART_STORAGE_KEY, []);
+    return Array.isArray(saved) ? saved : [];
+  });
+  const [orders, setOrders] = useState([]);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [products, setProducts] = useState(readCachedProducts);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(() => readCachedProducts().length === 0);
+  const lastProductsFetchRef = React.useRef(0);
+  const isFetchingProductsRef = React.useRef(false);
+  const pendingSharedProductIdRef = React.useRef(extractSharedProductId());
+  const sharedFetchAttemptedRef = React.useRef("");
+  const [message, setMessage] = useState("");
+  const [copiedShareId, setCopiedShareId] = useState("");
+  const [activeTab, setActiveTab] = useState(() =>
+    typeof window !== "undefined" && window.location.pathname === "/visit-shop"
+      ? "visit-shop"
+      : "products"
+  );
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [visitPrefillProduct, setVisitPrefillProduct] = useState("");
+  const [visitPrefillCategory, setVisitPrefillCategory] = useState("Kurta");
+  const [selectedSize, setSelectedSize] = useState("M");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [fabricFilter, setFabricFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("featured");
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [wishlistOnly, setWishlistOnly] = useState(false);
+  const [wishlist, setWishlist] = useState(() => {
+    const saved = readStoredJson(WISHLIST_STORAGE_KEY, []);
+    return Array.isArray(saved) ? saved : [];
+  });
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Detail Modal Tab
+  const [showSizeGuide, setShowSizeGuide] = useState(false);
+  const [pincodeInput, setPincodeInput] = useState("");
+  const [deliveryEstimate, setDeliveryEstimate] = useState(null);
+  const [deliveryStatus, setDeliveryStatus] = useState("");
+
+  const [customerOrderFilter, setCustomerOrderFilter] = useState("all");
+
+  const [shippingAddress, setShippingAddress] = useState({
+    fullName: "",
+    phone: "",
+    line1: "",
+    line2: "",
+    city: "",
+    state: "",
+    pincode: "",
+    landmark: "",
+    lat: null,
+    lng: null,
+    mapUrl: "",
+  });
+  const [checkoutStep, setCheckoutStep] = useState(1);
+  const paymentMethod = "cod";
+  const [isOrdering, setIsOrdering] = useState(false);
+  const [isLocatingMap, setIsLocatingMap] = useState(false);
+  const [createdOrder, setCreatedOrder] = useState(null);
+
+  const isNativeApp =
+    typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
+
+  const navigateToTab = useCallback(
+    (nextTab, { scrollToCatalog = false, skipHistory = false } = {}) => {
+      setActiveTab(nextTab);
+      setSelectedProduct(null);
+      if (typeof window !== "undefined" && !skipHistory && window.history?.pushState) {
+        const targetPath = nextTab === "visit-shop" ? "/visit-shop" : "/";
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ tab: nextTab }, "", targetPath);
+        }
+      }
+      if (scrollToCatalog && typeof document !== "undefined") {
+        setTimeout(() => {
+          const el = document.getElementById("catalog-section");
+          if (el && typeof el.scrollIntoView === "function") {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }, 40);
+      } else if (nextTab === "visit-shop" && typeof window !== "undefined" && window.scrollTo) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    []
+  );
+
+  const openVisitShop = useCallback(
+    (product = null) => {
+      if (product && product.name) {
+        setVisitPrefillProduct(product.name);
+        const catMatch = ["Kurta", "Cord Set", "Shirt"].find(
+          (c) => c.toLowerCase() === String(product.category || "").trim().toLowerCase()
+        );
+        setVisitPrefillCategory(catMatch || "Kurta");
+      } else {
+        setVisitPrefillProduct("");
+        setVisitPrefillCategory("Kurta");
+      }
+      navigateToTab("visit-shop");
+    },
+    [navigateToTab]
+  );
+
+  const openProductModal = useCallback((p, { skipHistory = false } = {}) => {
+    if (!p) return;
+    setSelectedProduct(p);
+    setShowSizeGuide(false);
+    setDeliveryEstimate(null);
+    setDeliveryStatus("");
+    const defaultSize = getProductSizes(p)[0] || "M";
+    setSelectedSize(defaultSize);
+    const productId = p._id || p.id;
+    if (!skipHistory && productId && typeof window !== "undefined" && window.history?.pushState) {
+      const targetUrl = `/?product=${encodeURIComponent(String(productId))}`;
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (currentUrl !== targetUrl) {
+        window.history.pushState({ tab: "products", productId: String(productId) }, "", targetUrl);
+      }
+    }
+  }, []);
+
+  const closeProductModal = useCallback(({ skipHistory = false } = {}) => {
+    setSelectedProduct(null);
+    if (!skipHistory && typeof window !== "undefined" && window.history?.pushState) {
+      if (extractSharedProductId()) {
+        window.history.pushState({ tab: "products" }, "", "/");
+      }
+    }
+  }, []);
+
+  const handleShareProduct = useCallback(async (e, product) => {
+    if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+    if (!product) return;
+    const result = await shareProductLink(product);
+    if (result.method === "cancelled") return;
+    const pid = String(product._id || product.id || "shared");
+    setCopiedShareId(pid);
+    setTimeout(() => {
+      setCopiedShareId((prev) => (prev === pid ? "" : prev));
+    }, 2500);
+    if (result.method === "shared") {
+      setMessage("Product link ready to share!");
+    } else if (result.method === "copied") {
+      setMessage("Product link copied! Share it anywhere.");
+    } else {
+      setMessage(`Share link: ${result.url}`);
+    }
+    setTimeout(() => setMessage(""), 3000);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onPopState = () => {
+      const sharedId = extractSharedProductId();
+      if (sharedId) {
+        const match = products.find(
+          (item) => String(item?._id || item?.id || "") === sharedId
+        );
+        if (match) {
+          setActiveTab("products");
+          openProductModal(match, { skipHistory: true });
+          return;
+        }
+        pendingSharedProductIdRef.current = sharedId;
+      }
+      const next = window.location.pathname === "/visit-shop" ? "visit-shop" : "products";
+      setActiveTab(next);
+      setSelectedProduct(null);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [products, openProductModal]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    window.__handleAndroidBack = () => {
+      if (selectedProduct) {
+        closeProductModal();
+        return true;
+      }
+      if (activeTab !== "products") {
+        navigateToTab("products");
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete window.__handleAndroidBack;
+    };
+  }, [selectedProduct, activeTab, navigateToTab, closeProductModal]);
+
+  const handleCall = () => {
+    window.location.href = `tel:+91${SUPPORT_NUMBER}`;
+  };
+
+  const handleWhatsApp = (garmentName = "") => {
+    const text = encodeURIComponent(
+      `Hello Indian Garment! I would like assistance with ${garmentName ? `"${garmentName}"` : "your menswear collection"}.`
+    );
+    window.open(`https://wa.me/91${SUPPORT_NUMBER}?text=${text}`, "_blank");
+  };
+
+  const handleImgError = (e) => {
+    e.target.onerror = null;
+    e.target.src = "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000";
+  };
+
+  const categories = useMemo(() => {
+    const dynamicCats = new Set(defaultCats);
+    products.forEach((p) => {
+      const cat = p.category;
+      if (cat && !isRemovedCategory(cat)) {
+        dynamicCats.add(cat);
+      }
+    });
+    return Array.from(dynamicCats);
+  }, [products]);
+
+  const toggleWishlist = (e, productId) => {
+    e.stopPropagation();
+    setWishlist((prev) => {
+      const exists = prev.includes(productId);
+      const updated = exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+      setMessage(exists ? "Removed from wishlist" : "Added to your wishlist");
+      setTimeout(() => setMessage(""), 2000);
+      return updated;
+    });
+  };
+
+  const normalizeText = (value = "") =>
+    value.toString().toLowerCase().trim();
+
+  // Fetch products with instant SWR local cache + deduplicated background revalidation
+  const fetchProducts = useCallback(async (isManualRefresh = false) => {
+    const now = Date.now();
+    if (!isManualRefresh) {
+      if (isFetchingProductsRef.current) return;
+      if (lastProductsFetchRef.current && now - lastProductsFetchRef.current < 5000) return;
+    }
+
+    isFetchingProductsRef.current = true;
+    try {
+      if (isManualRefresh) setIsRefreshing(true);
+
+      let data = null;
+      const prefetchFresh =
+        typeof window !== "undefined" &&
+        window.__PREFETCH_PRODUCTS__ &&
+        Date.now() - (window.__PREFETCH_PRODUCTS_AT__ || 0) < 15000 &&
+        API_BASE === "https://indian-garment-5dyf.onrender.com";
+
+      if (!isManualRefresh && prefetchFresh) {
+        const prefetchedPromise = window.__PREFETCH_PRODUCTS__;
+        window.__PREFETCH_PRODUCTS__ = null;
+        data = await prefetchedPromise;
+      }
+
+      if (!data) {
+        const res = await authApi.get(`/products?_t=${now}`);
+        data = res.data;
+      }
+
+      let list = [];
+      if (Array.isArray(data)) {
+        list = data;
+      } else if (data && Array.isArray(data.products)) {
+        list = data.products;
+      }
+
+      const cleanList = filterGarmentCatalog(list);
+      setProducts(cleanList);
+      lastProductsFetchRef.current = Date.now();
+      try {
+        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
+      } catch {}
+
+      if (isManualRefresh) {
+        setMessage("Catalog refreshed successfully");
+        setTimeout(() => setMessage(""), 2500);
+      }
+    } catch (err) {
+      console.error("fetchProducts error:", err);
+      try {
+        const { data } = await authApi.get("/products");
+        const list = Array.isArray(data) ? data : (data?.products || []);
+        const cleanList = filterGarmentCatalog(list);
+        setProducts(cleanList);
+        lastProductsFetchRef.current = Date.now();
+        try {
+          localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
+        } catch {}
+      } catch (err2) {
+        setMessage((prev) => prev || "Unable to load products. Please check connection.");
+      }
+    } finally {
+      isFetchingProductsRef.current = false;
+      setIsCatalogLoading(false);
+      if (isManualRefresh) setIsRefreshing(false);
+    }
+  }, []);
+
+  const fetchOrders = useCallback(async () => {
+    if (!user?.email) return;
+    try {
+      const { data } = await fetchOrdersApi(user.email);
+      setOrders(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error("fetchOrders error:", err);
+    }
+  }, [user?.email]);
+
+  const fetchAddresses = useCallback(async () => {
+    if (!user?.email) return;
+    try {
+      const { data } = await authApi.get(`/checkout/addresses/${encodeURIComponent(user.email)}`);
+      if (Array.isArray(data)) setSavedAddresses(data);
+    } catch {}
+  }, [user?.email]);
+
+  useEffect(() => {
+    try { localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart)); } catch {}
+  }, [cart]);
+
+  useEffect(() => {
+    try { localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist)); } catch {}
+  }, [wishlist]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && selectedProduct) closeProductModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedProduct, closeProductModal]);
+
+  useEffect(() => {
+    const sharedId = pendingSharedProductIdRef.current;
+    if (!sharedId) return;
+
+    const match = products.find(
+      (item) =>
+        String(item?._id || "") === sharedId ||
+        String(item?.id || "") === sharedId ||
+        String(item?.sku || "") === sharedId
+    );
+    if (match) {
+      pendingSharedProductIdRef.current = "";
+      sharedFetchAttemptedRef.current = "";
+      setActiveTab("products");
+      openProductModal(match, { skipHistory: true });
+      return;
+    }
+
+    if (!isCatalogLoading && sharedFetchAttemptedRef.current !== sharedId) {
+      sharedFetchAttemptedRef.current = sharedId;
+      authApi
+        .get(`/products/${encodeURIComponent(sharedId)}`)
+        .then(({ data }) => {
+          if (data && data._id) {
+            pendingSharedProductIdRef.current = "";
+            setActiveTab("products");
+            openProductModal(data, { skipHistory: true });
+          }
+        })
+        .catch(() => {
+          pendingSharedProductIdRef.current = "";
+          setMessage("Shared garment link could not be found.");
+          setTimeout(() => setMessage(""), 3500);
+        });
+    }
+  }, [products, isCatalogLoading, openProductModal]);
+
+  useEffect(() => {
+    let seedTimer = null;
+    if (readCachedProducts().length === 0) {
+      seedTimer = setTimeout(async () => {
+        try {
+          const res = await fetch("./catalog-seed.json");
+          if (!res.ok) return;
+          const seedData = await res.json();
+          const cleanSeed = filterGarmentCatalog(seedData);
+          if (cleanSeed.length > 0) {
+            setProducts((prev) => (prev.length > 0 ? prev : cleanSeed));
+            setIsCatalogLoading(false);
+          }
+        } catch {}
+      }, 450);
+    }
+
+    fetchProducts().finally(() => {
+      if (seedTimer) clearTimeout(seedTimer);
+    });
+
+    const onFocus = () => fetchProducts();
+    window.addEventListener("focus", onFocus);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") fetchProducts();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      if (seedTimer) clearTimeout(seedTimer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [fetchProducts]);
+
+  useEffect(() => {
+    fetchOrders();
+    fetchAddresses();
+  }, [fetchOrders, fetchAddresses]);
+
+  // Filtered & Sorted Products
+  const filteredProducts = useMemo(() => {
+    return products
+      .filter((p) => {
+        const name = normalizeText(p.name);
+        const description = normalizeText(p.description);
+        const category = normalizeText(p.category || "");
+        const fabric = normalizeText(p.fabric || "");
+        const brand = normalizeText(p.brand || "");
+        const search = normalizeText(searchTerm);
+        const selectedCategory = normalizeText(categoryFilter);
+        const selectedFabric = normalizeText(fabricFilter);
+
+        const matchesCategory =
+          selectedCategory === "all" ||
+          category.includes(selectedCategory) ||
+          name.includes(selectedCategory);
+
+        const matchesFabric =
+          selectedFabric === "all" ||
+          fabric.includes(selectedFabric) ||
+          name.includes(selectedFabric) ||
+          description.includes(selectedFabric);
+
+        const matchesStock = !inStockOnly || p.inStock !== false;
+        const matchesWishlist = !wishlistOnly || wishlist.includes(p._id);
+
+        const matchesSearch =
+          !search ||
+          name.includes(search) ||
+          description.includes(search) ||
+          category.includes(search) ||
+          fabric.includes(search) ||
+          brand.includes(search);
+
+        return matchesCategory && matchesFabric && matchesStock && matchesWishlist && matchesSearch;
+      })
+      .sort((a, b) => {
+        const priceA = a.price !== undefined && a.price !== null ? Number(a.price) : 999;
+        const priceB = b.price !== undefined && b.price !== null ? Number(b.price) : 999;
+
+        if (sortBy === "price-asc") return priceA - priceB;
+        if (sortBy === "price-desc") return priceB - priceA;
+        if (sortBy === "rating") return (b.ratings || 4.8) - (a.ratings || 4.8);
+        return 0;
+      });
+  }, [products, searchTerm, categoryFilter, fabricFilter, inStockOnly, wishlistOnly, wishlist, sortBy]);
+
+  const handleAddressChange = (e) => {
+    const { name, value } = e.target;
+    setShippingAddress((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const getPositionWithFallback = () =>
+    new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        resolve,
+        (err) => {
+          if (err && err.code === 1) {
+            reject(err);
+            return;
+          }
+          // Desktop/indoor fallback using Wi-Fi / OS network location
+          navigator.geolocation.getCurrentPosition(
+            resolve,
+            reject,
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 120000 }
+          );
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      );
+    });
+
+  const locateDeliveryAddress = async () => {
+    if (typeof window !== "undefined" && window.isSecureContext === false) {
+      setMessage("GPS requires HTTPS (or localhost). Click 'Pin Typed Address' or paste a Google Maps link.");
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setMessage("GPS is unavailable on this browser. Click 'Pin Typed Address' or paste a Google Maps link.");
+      return;
+    }
+    setIsLocatingMap(true);
+    setMessage("");
+    try {
+      const pos = await getPositionWithFallback();
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+      let geoPatch = {};
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data?.address || {};
+          const streetParts = [addr.house_number, addr.road, addr.suburb || addr.neighbourhood]
+            .filter(Boolean)
+            .join(", ");
+          const cityVal = addr.city || addr.town || addr.village || addr.state_district || "";
+          const pinVal = String(addr.postcode || "").replace(/\D/g, "").slice(0, 6);
+          geoPatch = {
+            ...(streetParts ? { line1: streetParts } : {}),
+            ...(cityVal ? { city: cityVal } : {}),
+            ...(addr.state ? { state: addr.state } : {}),
+            ...(pinVal.length === 6 ? { pincode: pinVal } : {}),
+          };
+        }
+      } catch {}
+
+      setShippingAddress((prev) => ({
+        ...prev,
+        ...geoPatch,
+        lat,
+        lng,
+        mapUrl,
+      }));
+      setMessage("Google Maps delivery location pinned!");
+      setTimeout(() => setMessage(""), 3000);
+    } catch (err) {
+      if (err && err.code === 1) {
+        setMessage("Location permission blocked. Allow Location in browser/Android settings, or use 'Pin Typed Address' below.");
+      } else {
+        setMessage("Device GPS unavailable (enable OS Location Services) — or use 'Pin Typed Address' / paste a Google Maps link.");
+      }
+    } finally {
+      setIsLocatingMap(false);
+    }
+  };
+
+  const pinTypedAddressOnMap = async () => {
+    const query = [shippingAddress.line1, shippingAddress.city, shippingAddress.state, shippingAddress.pincode]
+      .map((v) => String(v || "").trim())
+      .filter(Boolean)
+      .join(", ");
+    if (!query) {
+      setMessage("Enter Street Address, City, or Pincode first to pin it on Maps.");
+      return;
+    }
+    setIsLocatingMap(true);
+    setMessage("");
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`
+      );
+      if (res.ok) {
+        const list = await res.json();
+        const first = Array.isArray(list) ? list[0] : null;
+        if (first?.lat && first?.lon) {
+          const lat = Number(Number(first.lat).toFixed(6));
+          const lng = Number(Number(first.lon).toFixed(6));
+          setShippingAddress((prev) => ({
+            ...prev,
+            lat,
+            lng,
+            mapUrl: `https://www.google.com/maps?q=${lat},${lng}`,
+          }));
+          setMessage("Address pinned on Google Maps!");
+          setTimeout(() => setMessage(""), 3000);
+          return;
+        }
+      }
+      const fallbackUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      setShippingAddress((prev) => ({ ...prev, mapUrl: fallbackUrl }));
+      setMessage("Google Maps search link attached for your address.");
+      setTimeout(() => setMessage(""), 3000);
+    } catch {
+      const fallbackUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      setShippingAddress((prev) => ({ ...prev, mapUrl: fallbackUrl }));
+      setMessage("Google Maps search link attached for your address.");
+      setTimeout(() => setMessage(""), 3000);
+    } finally {
+      setIsLocatingMap(false);
+    }
+  };
+
+  const updateCartItemSize = (index, newSize) => {
+    setCart((prev) => {
+      const target = prev[index];
+      if (!target) return prev;
+      const duplicateIdx = prev.findIndex(
+        (it, i) => i !== index && it._id === target._id && (it.size || "M") === newSize
+      );
+      if (duplicateIdx !== -1) {
+        return prev
+          .map((it, i) =>
+            i === duplicateIdx
+              ? { ...it, quantity: Math.min(20, (it.quantity || 1) + (target.quantity || 1)) }
+              : it
+          )
+          .filter((_, i) => i !== index);
+      }
+      const next = [...prev];
+      next[index] = { ...target, size: newSize };
+      return next;
+    });
+  };
+
+  const updateCartQuantity = (index, delta) => {
+    setCart((prev) => {
+      const copy = [...prev];
+      const newQty = (copy[index].quantity || 1) + delta;
+      if (newQty <= 0) {
+        return copy.filter((_, i) => i !== index);
+      }
+      copy[index] = { ...copy[index], quantity: newQty };
+      return copy;
+    });
+  };
+
+  const addToCart = (product, sizeOverride) => {
+    if (product.inStock === false) {
+      setMessage(`"${product.name}" is currently out of stock`);
+      setTimeout(() => setMessage(""), 2500);
+      return;
+    }
+
+    const availableSizes = getProductSizes(product);
+    const chosenSize =
+      sizeOverride && availableSizes.includes(sizeOverride)
+        ? sizeOverride
+        : availableSizes[0] || "M";
+
+    const itemPrice = product.price !== undefined && product.price !== null ? Number(product.price) : 999;
+
+    setCart((prev) => {
+      const existingIdx = prev.findIndex(
+        (item) => item._id === product._id && (item.size || availableSizes[0] || "M") === chosenSize
+      );
+      if (existingIdx !== -1) {
+        const next = [...prev];
+        next[existingIdx] = {
+          ...next[existingIdx],
+          availableSizes,
+          quantity: Math.min(20, (next[existingIdx].quantity || 1) + 1),
+        };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          _id: product._id,
+          name: product.name,
+          price: itemPrice,
+          discountPrice: product.discountPrice || 0,
+          img: product.img,
+          category: product.category || "Ethnic Wear",
+          brand: product.brand || "Indian Garment",
+          fabric: product.fabric || "Pure Cotton",
+          size: chosenSize,
+          availableSizes,
+          quantity: 1,
+        },
+      ];
+    });
+    setMessage(`Added "${product.name}" (Size ${chosenSize}) to your bag`);
+    setTimeout(() => setMessage(""), 3000);
+  };
+
+  const removeFromCart = (index) => {
+    setCart((prev) => prev.filter((_, i) => i !== index));
+    setMessage("Item removed from bag");
+    setTimeout(() => setMessage(""), 2000);
+  };
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + (item.quantity || 1), 0),
+    [cart]
+  );
+
+  const productImageById = useMemo(() => {
+    const map = {};
+    for (const p of products) {
+      if (p?._id && p?.img) map[String(p._id)] = p.img;
+    }
+    return map;
+  }, [products]);
+
+  const subTotal = useMemo(() => {
+    return cart.reduce((sum, item) => sum + Number(item.price || 0) * (item.quantity || 1), 0);
+  }, [cart]);
+
+  const cartTotal = subTotal;
+
+  const checkPincode = () => {
+    const pin = pincodeInput.trim();
+    if (!isValidSixDigitPincode(pin)) {
+      setDeliveryStatus("invalid");
+      setDeliveryEstimate("Please enter a valid 6-digit Pincode.");
+      return;
+    }
+    if (isDeliveryPincodeAllowed(pin)) {
+      setDeliveryStatus("available");
+      setDeliveryEstimate("Available: Online delivery available in Vadnagar (384355) within 1-2 business days.");
+    } else {
+      setDeliveryStatus("unavailable");
+      setDeliveryEstimate(`Not available for ${pin}. ${DELIVERY_RESTRICTION_MESSAGE}`);
+    }
+  };
+
+  const cleanShippingPincode = String(shippingAddress.pincode || "").trim();
+  const isShippingSixDigitPincode = isValidSixDigitPincode(cleanShippingPincode);
+  const isShippingPincodeAllowed = isDeliveryPincodeAllowed(cleanShippingPincode);
+
+  const handleCreateOrder = async () => {
+    if (!user?.email) {
+      setMessage("Please sign in to place your order");
+      onLogin();
+      return;
+    }
+
+    const cleanPhone = shippingAddress.phone.replace(/\D/g, "");
+    const cleanPincode = shippingAddress.pincode.trim();
+
+    if (
+      !shippingAddress.fullName.trim() ||
+      !shippingAddress.line1.trim() ||
+      !shippingAddress.city.trim()
+    ) {
+      setMessage("Please complete all required shipping address fields");
+      return;
+    }
+
+    if (cleanPhone.length < 10) {
+      setMessage("Please enter a valid 10-digit mobile number");
+      return;
+    }
+
+    if (!isValidSixDigitPincode(cleanPincode)) {
+      setMessage("Please enter a valid 6-digit pincode");
+      return;
+    }
+
+    if (!isDeliveryPincodeAllowed(cleanPincode)) {
+      setMessage(DELIVERY_RESTRICTION_MESSAGE);
+      return;
+    }
+
+    if (!cart.length) {
+      setMessage("Your shopping bag is empty");
+      return;
+    }
+
+    setIsOrdering(true);
+    setMessage("");
+
+    try {
+      const normalizedAddr = { ...shippingAddress, phone: cleanPhone, pincode: cleanPincode };
+      const orderPayload = {
+        user: {
+          name: user.name || shippingAddress.fullName,
+          email: user.email,
+        },
+        items: cart.map((item) => {
+          const itemSizes = getCartItemSizes(item, products);
+          const resolvedSize = itemSizes.includes(item.size) ? item.size : itemSizes[0] || "M";
+          return {
+            product: item._id,
+            name: item.name,
+            price: Number(item.price || 0),
+            quantity: item.quantity || 1,
+            size: resolvedSize,
+            fabric: item.fabric || "Cotton",
+            img: item.img || "",
+          };
+        }),
+        shippingAddress: normalizedAddr,
+        paymentMethod,
+        totalAmount: cartTotal,
+      };
+
+      const res = await authApi.post(`/checkout/create-order`, orderPayload);
+      const isDuplicateAddr = savedAddresses.some(
+        (a) => a.line1 === normalizedAddr.line1 && a.pincode === normalizedAddr.pincode
+      );
+      if (!isDuplicateAddr) {
+        authApi.post(`/checkout/addresses`, { ...normalizedAddr, userEmail: user.email })
+          .then(() => fetchAddresses())
+          .catch(() => {});
+      }
+
+      setCreatedOrder(res.data);
+      setCart([]);
+      setCheckoutStep(3);
+      setMessage("Your order has been placed successfully!");
+      await fetchOrders();
+    } catch (err) {
+      setMessage("Failed to place order: " + (err.response?.data?.error || err.message));
+    } finally {
+      setIsOrdering(false);
+    }
+  };
+
+  const cancelOrder = async (orderId) => {
+    if (!orderId) return;
+    try {
+      await authApi.delete(`/checkout/orders/${orderId}`);
+      setMessage("Order cancelled successfully");
+      await fetchOrders();
+      setTimeout(() => setMessage(""), 3000);
+    } catch (err) {
+      setMessage("Failed to cancel order: " + (err.response?.data?.error || err.message));
+    }
+  };
+
+  // Professional Fashion Product Card
+  const renderProductCard = (p, idx = 0) => {
+    const rawPrice = p.price !== undefined && p.price !== null ? Number(p.price) : 999;
+    const originalPrice =
+      p.discountPrice && p.discountPrice > rawPrice
+        ? Number(p.discountPrice)
+        : Math.round(rawPrice * 1.35) || 1499;
+
+    const discountPercent =
+      originalPrice > rawPrice ? Math.round(((originalPrice - rawPrice) / originalPrice) * 100) : 0;
+
+    const sizes = getProductSizes(p);
+    const isWishlisted = wishlist.includes(p._id);
+    const isOutOfStock = p.inStock === false;
+
+    return (
+      <div key={p._id} className={`product-card ${isOutOfStock ? "out-of-stock" : ""}`} onClick={() => openProductModal(p)}>
+        <div className="product-image-container">
+          <img
+            src={p.img}
+            alt={p.name}
+            onError={handleImgError}
+            loading="eager"
+            fetchPriority={idx < 4 ? "high" : "auto"}
+            decoding="async"
+          />
+
+          <button
+            className={`wishlist-btn ${isWishlisted ? "active" : ""}`}
+            onClick={(e) => toggleWishlist(e, p._id)}
+            aria-label="Wishlist"
+          >
+            {isWishlisted ? "♥" : "♡"}
+          </button>
+
+          <button
+            type="button"
+            className={`card-share-btn ${copiedShareId === String(p._id) ? "copied" : ""}`}
+            onClick={(e) => handleShareProduct(e, p)}
+            aria-label={`Share ${p.name}`}
+            title="Share product link"
+          >
+            {copiedShareId === String(p._id) ? (
+              "✓"
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="18" cy="5" r="3" />
+                <circle cx="6" cy="12" r="3" />
+                <circle cx="18" cy="19" r="3" />
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+              </svg>
+            )}
+          </button>
+
+          {isOutOfStock ? (
+            <span className="badge-out-stock">Sold Out</span>
+          ) : discountPercent > 0 ? (
+            <span className="badge-discount">-{discountPercent}%</span>
+          ) : null}
+
+          <div className="quick-add-overlay">
+            <button
+              className="quick-add-action-btn"
+              disabled={isOutOfStock}
+              onClick={(e) => {
+                e.stopPropagation();
+                addToCart(p);
+              }}
+            >
+              {isOutOfStock ? "Out of Stock" : "+ Quick Add"}
+            </button>
+          </div>
+        </div>
+
+        <div className="product-body">
+          <div className="brand-category-row">
+            <span className="brand-label">{p.brand || "Indian Garment"}</span>
+            <span className="category-meta">{p.category || "Menswear"}</span>
+          </div>
+
+          <h4 className="product-title">{p.name}</h4>
+
+          <div className="sizes-chip-row">
+            {sizes.slice(0, 5).map((s) => (
+              <span key={s} className="size-badge-pill">{s}</span>
+            ))}
+          </div>
+
+          <div className="price-row">
+            <div className="price-stack">
+              <span className="current-price">₹{rawPrice.toLocaleString("en-IN")}</span>
+              {originalPrice > rawPrice && (
+                <span className="mrp-price">₹{originalPrice.toLocaleString("en-IN")}</span>
+              )}
+            </div>
+            {p.fabric && <span className="fabric-text">{p.fabric}</span>}
+            <button
+              className="btn-card-add-mobile"
+              disabled={isOutOfStock}
+              onClick={(e) => {
+                e.stopPropagation();
+                addToCart(p);
+              }}
+              aria-label="Add to Bag"
+            >
+              {isOutOfStock ? "Sold" : "+ Add"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderTabContent = () => {
+    // PRODUCT DETAIL MODAL
+    if (selectedProduct) {
+      const rawPrice =
+        selectedProduct.price !== undefined && selectedProduct.price !== null
+          ? Number(selectedProduct.price)
+          : 999;
+
+      const originalPrice =
+        selectedProduct.discountPrice && selectedProduct.discountPrice > rawPrice
+          ? Number(selectedProduct.discountPrice)
+          : Math.round(rawPrice * 1.35) || 1499;
+
+      const discountPercent =
+        originalPrice > rawPrice ? Math.round(((originalPrice - rawPrice) / originalPrice) * 100) : 0;
+
+      const sizes = getProductSizes(selectedProduct);
+
+      return (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={selectedProduct.name} onClick={() => closeProductModal()}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <button className="close-details" onClick={() => closeProductModal()} aria-label="Close">
+              ✕
+            </button>
+
+            <div className="product-details-shell">
+              <div className="details-img-wrap">
+                <img
+                  src={selectedProduct.img}
+                  alt={selectedProduct.name}
+                  onError={handleImgError}
+                />
+              </div>
+
+              <div className="details-content">
+                <div className="detail-header">
+                  <span className="detail-brand">{selectedProduct.brand || "Indian Garment Menswear"}</span>
+                  <h2 className="detail-name">{selectedProduct.name}</h2>
+                  <span className="detail-category">{selectedProduct.category || "Ethnic Wear"}</span>
+                </div>
+
+                <div className="detail-pricing-box">
+                  <span className="detail-price">₹{rawPrice.toLocaleString("en-IN")}</span>
+                  {originalPrice > rawPrice && (
+                    <span className="detail-mrp">₹{originalPrice.toLocaleString("en-IN")}</span>
+                  )}
+                  {discountPercent > 0 && (
+                    <span className="discount-tag">Save {discountPercent}%</span>
+                  )}
+                </div>
+
+                <p className="detail-desc">
+                  {selectedProduct.description ||
+                    "Expertly crafted from premium handloom textiles, featuring refined tailoring and comfortable fit for everyday and special wear."}
+                </p>
+
+                {/* Garment Attribute Matrix */}
+                <div className="specs-list">
+                  <div className="spec-row">
+                    <span className="spec-label">Fabric</span>
+                    <span className="spec-val">{selectedProduct.fabric || "Pure Cotton Handloom"}</span>
+                  </div>
+                  <div className="spec-row">
+                    <span className="spec-label">Return Policy</span>
+                    <span className="spec-val">2-Day Return for fit test only (tags intact)</span>
+                  </div>
+                </div>
+
+                {/* SIZES */}
+                <div className="size-selector-section">
+                  <div className="size-label-row">
+                    <span className="size-heading">Select Size:</span>
+                    <button
+                      className="size-guide-toggle-btn"
+                      onClick={() => setShowSizeGuide(!showSizeGuide)}
+                    >
+                      {showSizeGuide ? "Hide Size Chart" : "View Size Chart"}
+                    </button>
+                  </div>
+
+                  <div className="size-chips">
+                    {sizes.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className={selectedSize === s ? "size-chip active" : "size-chip"}
+                        onClick={() => setSelectedSize(s)}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+
+                  {showSizeGuide && (
+                    <div className="size-guide-panel">
+                      <table className="size-table">
+                        <thead>
+                          <tr>
+                            <th>Size</th>
+                            <th>Chest (in)</th>
+                            <th>Shoulder (in)</th>
+                            <th>Length (in)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr><td>S (38)</td><td>38 - 39</td><td>17.5</td><td>40</td></tr>
+                          <tr><td>M (40)</td><td>40 - 41</td><td>18.0</td><td>42</td></tr>
+                          <tr><td>L (42)</td><td>42 - 43</td><td>18.5</td><td>43</td></tr>
+                          <tr><td>XL (44)</td><td>44 - 45</td><td>19.0</td><td>44</td></tr>
+                          <tr><td>XXL (46)</td><td>46 - 47</td><td>19.5</td><td>45</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Pincode Estimator */}
+                <div className="pincode-section">
+                  <span className="pincode-label">Check delivery</span>
+                  <div className="pincode-input-group">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label="Check delivery pincode"
+                      placeholder="Enter 6-digit Pincode"
+                      maxLength={6}
+                      value={pincodeInput}
+                      onChange={(e) => {
+                        setPincodeInput(e.target.value);
+                        setDeliveryEstimate(null);
+                        setDeliveryStatus("");
+                      }}
+                    />
+                    <button type="button" onClick={checkPincode}>Check</button>
+                  </div>
+                  {deliveryEstimate && (
+                    <div className={`delivery-note ${deliveryStatus}`}>
+                      <span>{deliveryEstimate}</span>
+                      {deliveryStatus === "unavailable" && (
+                        <button
+                          type="button"
+                          className="btn-visit-shop-link"
+                          onClick={() => openVisitShop(selectedProduct)}
+                        >
+                          Visit Shop
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <p className="return-policy-note">
+                    {DELIVERY_AVAILABILITY_NOTE} • 2-Day Return for fit test only (tags intact).
+                  </p>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="detail-actions-row">
+                  <button
+                    className="btn-add-to-bag"
+                    disabled={selectedProduct.inStock === false}
+                    onClick={() => {
+                      addToCart(selectedProduct, selectedSize);
+                    }}
+                  >
+                    {selectedProduct.inStock === false ? "Out of Stock" : "Add to Bag"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-try-in-shop"
+                    onClick={() => openVisitShop(selectedProduct)}
+                  >
+                    Try in Shop
+                  </button>
+                  <button
+                    className="btn-buy-now"
+                    disabled={selectedProduct.inStock === false}
+                    onClick={() => {
+                      addToCart(selectedProduct, selectedSize);
+                      closeProductModal();
+                      setActiveTab("cart");
+                    }}
+                  >
+                    Buy Now
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-share-link ${copiedShareId === String(selectedProduct._id || "") ? "copied" : ""}`}
+                    onClick={(e) => handleShareProduct(e, selectedProduct)}
+                    aria-label="Share product link"
+                  >
+                    {copiedShareId === String(selectedProduct._id || "") ? "✓ Link Copied" : "Share Link"}
+                  </button>
+                  <button
+                    className="btn-whatsapp"
+                    onClick={() => handleWhatsApp(selectedProduct.name)}
+                    title="Inquire via WhatsApp"
+                  >
+                    WhatsApp Inquire
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    switch (activeTab) {
+      case "visit-shop":
+        return (
+          <VisitShopPage
+            initialProduct={visitPrefillProduct}
+            initialCategory={visitPrefillCategory}
+            onBackToCatalog={() => navigateToTab("products", { scrollToCatalog: true })}
+            isNativeApp={isNativeApp}
+          />
+        );
+
+      case "home":
+      case "products":
+        return (
+          <>
+            {/* Editorial Hero Banner */}
+            <section className="store-hero-banner" aria-label="Indian Garment Collection">
+              <div className="hero-inner">
+                <span className="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>
+                <h2 className="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>
+                <p className="hero-subtitle">
+                  Explore pure handloom kurtas, tailored cord sets, and contemporary shirts —
+                  crafted for timeless comfort and everyday elegance.
+                </p>
+              </div>
+            </section>
+
+            {/* How would you like to shop? */}
+            <section className="shop-choice-section" aria-label="Shopping Options">
+              <h2 className="shop-choice-heading">How would you like to shop?</h2>
+              <div className="shop-choice-grid">
+                <div className="shop-choice-card">
+                  <span className="shop-choice-tag">In-Store Trial</span>
+                  <h3>Visit Shop</h3>
+                  <p>See the fabric and try your size in person.</p>
+                  <button
+                    type="button"
+                    className="btn-shop-choice primary"
+                    onClick={() => openVisitShop()}
+                  >
+                    Visit Our Shop
+                  </button>
+                </div>
+
+                <div className="shop-choice-card">
+                  <span className="shop-choice-tag">Doorstep Delivery</span>
+                  <h3>Buy Online</h3>
+                  <p>Order from home and get it delivered.</p>
+                  <p className="delivery-area-note">{DELIVERY_AVAILABILITY_NOTE}</p>
+                  <button
+                    type="button"
+                    className="btn-shop-choice secondary"
+                    onClick={() => navigateToTab("products", { scrollToCatalog: true })}
+                  >
+                    Shop Online
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section id="catalog-section" className="store-catalog">
+            <div className="catalog-toolbar">
+              <div className="toolbar-top">
+                <div>
+                  <h3 className="catalog-title">Garment Collection</h3>
+                  <span className="catalog-count">{filteredProducts.length} items available</span>
+                </div>
+
+                <div className="toolbar-search-box">
+                  <input
+                    type="text"
+                    placeholder="Search kurtas, shirts, cord sets, fabrics..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                  {searchTerm && (
+                    <button className="btn-clear-search" onClick={() => setSearchTerm("")}>
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Category Filter Pills */}
+              <div className="category-pills-bar">
+                {categories.map((c) => (
+                  <button
+                    key={c}
+                    className={`category-pill ${categoryFilter === c ? "active" : ""}`}
+                    onClick={() => setCategoryFilter(c)}
+                  >
+                    {c === "all" ? "All Garments" : c}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sub-Filters: Fabric, Sort, In-Stock */}
+              <div className="sub-filters-bar">
+                <div className="fabric-filter-group">
+                  <span className="filter-group-label">Fabric:</span>
+                  {fabrics.map((f) => (
+                    <button
+                      key={f}
+                      className={`filter-btn ${fabricFilter === f ? "active" : ""}`}
+                      onClick={() => setFabricFilter(f)}
+                    >
+                      {f === "all" ? "All" : f}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="sort-group">
+                  <button
+                    type="button"
+                    className={`filter-btn btn-wishlist-filter ${wishlistOnly ? "active" : ""}`}
+                    onClick={() => setWishlistOnly((prev) => !prev)}
+                  >
+                    {wishlistOnly ? "♥" : "♡"} Saved ({wishlist.length})
+                  </button>
+
+                  <label className="checkbox-stock">
+                    <input
+                      type="checkbox"
+                      checked={inStockOnly}
+                      onChange={(e) => setInStockOnly(e.target.checked)}
+                    />
+                    In Stock Only
+                  </label>
+
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="select-sort"
+                  >
+                    <option value="featured">Featured</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="price-desc">Price: High to Low</option>
+                    <option value="rating">Top Rated</option>
+                  </select>
+
+                  <button
+                    className="btn-refresh"
+                    onClick={() => fetchProducts(true)}
+                    disabled={isRefreshing}
+                  >
+                    <span className={isRefreshing ? "spin-icon" : ""}>↻</span> Refresh
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Products Grid */}
+            <div className="product-grid">
+              {filteredProducts.length > 0 ? (
+                filteredProducts.map((p, idx) => renderProductCard(p, idx))
+              ) : isCatalogLoading ? (
+                Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="product-card skeleton-card" aria-hidden="true">
+                    <div className="skeleton-img" />
+                    <div className="product-card-info">
+                      <div className="skeleton-line short" />
+                      <div className="skeleton-line" />
+                      <div className="skeleton-line medium" />
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="empty-catalog-state">
+                  <h4>No matching garments found</h4>
+                  <p>Try clearing your search query or adjusting your fabric/category filters.</p>
+                  <button
+                    className="btn-primary"
+                    onClick={() => {
+                      setSearchTerm("");
+                      setCategoryFilter("all");
+                      setFabricFilter("all");
+                      setInStockOnly(false);
+                      setWishlistOnly(false);
+                    }}
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+          </>
+        );
+
+      case "cart":
+        return (
+          <section className="store-cart">
+            <h3 className="page-heading">Shopping Bag ({cartCount})</h3>
+
+            {!cart.length && checkoutStep !== 3 ? (
+              <div className="empty-cart-state">
+                <h4>Your bag is currently empty</h4>
+                <p>Browse our curated collection of festive kurtas, shirts, and cord sets.</p>
+                <button className="btn-primary" onClick={() => setActiveTab("products")}>
+                  Start Shopping
+                </button>
+              </div>
+            ) : checkoutStep === 3 ? (
+              <div className="order-confirmed-card">
+                <h3>Order Confirmed</h3>
+                <p>Thank you for shopping with Indian Garment. Your order details are confirmed below.</p>
+                {createdOrder && (() => {
+                  const notif = createdOrder.notifications || {};
+                  const emailOk =
+                    notif.email?.client?.status === "sent" || notif.email?.admin?.status === "sent";
+                  const waOk =
+                    notif.whatsapp?.client?.status === "sent" || notif.whatsapp?.admin?.status === "sent";
+                  const orderWithFallback = {
+                    ...createdOrder,
+                    user: createdOrder.user || { name: user?.name || shippingAddress.fullName, email: user?.email },
+                    shippingAddress: createdOrder.shippingAddress || shippingAddress,
+                  };
+                  const adminWaUrl =
+                    notif.links?.adminWhatsappUrl ||
+                    buildOrderWhatsAppUrl(orderWithFallback, SUPPORT_NUMBER, "admin");
+                  const customerEmailDisplay = orderWithFallback.user?.email || user?.email || "";
+                  return (
+                  <div className="receipt-box">
+                    <div><b>Order ID:</b> {createdOrder.order?._id || createdOrder._id}</div>
+                    <div><b>Total Amount:</b> ₹{Number(createdOrder.order?.totalAmount || createdOrder.totalAmount || 0).toLocaleString("en-IN")}</div>
+                    <div><b>Payment Method:</b> Cash on Delivery (COD)</div>
+                    {customerEmailDisplay && (
+                      <div><b>Customer Gmail:</b> {customerEmailDisplay}</div>
+                    )}
+                    <div><b>Delivery Address:</b> {shippingAddress.fullName}, {shippingAddress.city} - {shippingAddress.pincode}</div>
+                    {buildGoogleMapsUrl(createdOrder.shippingAddress || shippingAddress) && (
+                      <div>
+                        <a
+                          href={buildGoogleMapsUrl(createdOrder.shippingAddress || shippingAddress)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="order-map-link"
+                        >
+                          📍 View Delivery Location on Google Maps ↗
+                        </a>
+                      </div>
+                    )}
+                    <div><b>Return Policy:</b> 2-Day Return for fit test only (tags intact)</div>
+                    <div className="order-notif-banner">
+                      <span>
+                        {emailOk || waOk
+                          ? `Automatic notification sent (${emailOk ? "Gmail ✓" : ""}${emailOk && waOk ? " • " : ""}${waOk ? "WhatsApp ✓" : ""}) to you & store admin.`
+                          : notif.pending
+                            ? "Sending automatic confirmation email to you & store admin..."
+                            : notif.email?.admin?.error
+                              ? `Automatic store email failed (${notif.email.admin.error}).`
+                              : notif.email?.admin?.reason
+                                ? `Automatic email not active (${notif.email.admin.reason}).`
+                                : "Order confirmed."}
+                      </span>
+                      {adminWaUrl && (
+                        <div className="order-notif-actions">
+                          <a
+                            href={adminWaUrl}
+                            className="btn-whatsapp-order"
+                          >
+                            💬 Send Order on WhatsApp to Store
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  );
+                })()}
+                <div className="order-confirmed-actions">
+                  <button className="btn-primary" onClick={() => setActiveTab("orders")}>
+                    View Order Status
+                  </button>
+                  <button className="btn-outline" onClick={() => { setActiveTab("products"); setCheckoutStep(1); }}>
+                    Continue Shopping
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="cart-checkout-layout">
+                <div className="cart-left-col">
+                  {checkoutStep === 1 ? (
+                    <div className="cart-items-wrapper">
+                      <div className="cart-items-list">
+                        {cart.map((item, index) => {
+                          const itemSizes = getCartItemSizes(item, products);
+                          const activeSize = itemSizes.includes(item.size) ? item.size : itemSizes[0] || "M";
+                          return (
+                          <div key={index} className="cart-item-row">
+                            <img
+                              src={item.img}
+                              alt={item.name}
+                              className="cart-item-thumb"
+                              onError={handleImgError}
+                            />
+                            <div className="cart-item-details">
+                              <h4>{item.name}</h4>
+                              <span className="cart-item-sub">
+                                Category: {item.category} | Fabric: {item.fabric}
+                              </span>
+
+                              <div className="cart-item-controls">
+                                <div className="size-select-box">
+                                  <span>Size:</span>
+                                  {itemSizes.length > 1 ? (
+                                    <select
+                                      value={activeSize}
+                                      onChange={(e) => updateCartItemSize(index, e.target.value)}
+                                    >
+                                      {itemSizes.map((s) => (
+                                        <option key={s} value={s}>{s}</option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <span className="size-static-badge">{activeSize}</span>
+                                  )}
+                                </div>
+
+                                <div className="qty-stepper">
+                                  <button onClick={() => updateCartQuantity(index, -1)} aria-label="Decrease">-</button>
+                                  <span>{item.quantity || 1}</span>
+                                  <button onClick={() => updateCartQuantity(index, 1)} aria-label="Increase">+</button>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="cart-item-price-area">
+                              <span className="cart-item-price">
+                                ₹{(Number(item.price || 0) * (item.quantity || 1)).toLocaleString("en-IN")}
+                              </span>
+                              <button
+                                className="btn-remove-item"
+                                onClick={() => removeFromCart(index)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        className="btn-checkout-primary"
+                        onClick={() => setCheckoutStep(2)}
+                      >
+                        Proceed to Delivery Details →
+                      </button>
+                    </div>
+                  ) : (
+                    /* STEP 2: ADDRESS & PAYMENT */
+                    <div className="checkout-step-panel">
+                      <div className="step-panel-header">
+                        <h4>Delivery Address & Payment</h4>
+                        <button className="link-back-cart" onClick={() => setCheckoutStep(1)}>
+                          ← Back to Bag Items
+                        </button>
+                      </div>
+
+                      {savedAddresses.length > 0 && (
+                        <div className="saved-addresses-box">
+                          <span className="saved-addresses-label">Saved Addresses:</span>
+                          <div className="saved-addresses-chips">
+                            {savedAddresses.slice(0, 3).map((addr) => {
+                              const savedAllowed = isDeliveryPincodeAllowed(addr.pincode);
+                              return (
+                                <button
+                                  key={addr._id}
+                                  type="button"
+                                  className={`saved-address-chip ${savedAllowed ? "" : "restricted"}`}
+                                  onClick={() => {
+                                    setShippingAddress({
+                                      fullName: addr.fullName || "",
+                                      phone: addr.phone || "",
+                                      line1: addr.line1 || "",
+                                      line2: addr.line2 || "",
+                                      city: addr.city || "",
+                                      state: addr.state || "",
+                                      pincode: addr.pincode || "",
+                                      landmark: addr.landmark || "",
+                                      lat: addr.lat || null,
+                                      lng: addr.lng || null,
+                                      mapUrl: addr.mapUrl || "",
+                                    });
+                                    if (!savedAllowed) {
+                                      setMessage(DELIVERY_RESTRICTION_MESSAGE);
+                                      setTimeout(() => setMessage(""), 4000);
+                                    }
+                                  }}
+                                >
+                                  <strong>{addr.fullName}</strong> — {addr.line1}, {addr.city} ({addr.pincode})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleCreateOrder();
+                        }}
+                      >
+                        <div className="checkout-form-grid">
+                          <div className="form-group">
+                            <label>Full Name *</label>
+                            <input
+                              name="fullName"
+                              placeholder="Recipient's Name"
+                              value={shippingAddress.fullName}
+                              onChange={handleAddressChange}
+                              required
+                            />
+                          </div>
+
+                          <div className="form-group">
+                            <label>Contact Phone Number *</label>
+                            <input
+                              name="phone"
+                              type="tel"
+                              inputMode="tel"
+                              autoComplete="tel"
+                              placeholder="10-digit Mobile Number"
+                              value={shippingAddress.phone}
+                              onChange={handleAddressChange}
+                              required
+                            />
+                          </div>
+
+                          <div className="form-group full">
+                            <label>Location from Google Maps</label>
+                            <div className="map-picker-row">
+                              <button
+                                type="button"
+                                className="btn-map-locate"
+                                disabled={isLocatingMap}
+                                onClick={locateDeliveryAddress}
+                              >
+                                {isLocatingMap ? "Locating..." : "📍 Use Current Location (GPS)"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-map-locate secondary"
+                                disabled={isLocatingMap}
+                                onClick={pinTypedAddressOnMap}
+                              >
+                                🔍 Pin Typed Address
+                              </button>
+                              <a
+                                href={buildGoogleMapsUrl(shippingAddress) || "https://maps.google.com"}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="order-map-link"
+                                style={{ marginTop: 0 }}
+                              >
+                                {buildGoogleMapsUrl(shippingAddress) ? "Open Pin on Maps ↗" : "Pick on Google Maps ↗"}
+                              </a>
+                            </div>
+                            <input
+                              name="mapUrl"
+                              type="url"
+                              placeholder="Paste Google Maps share link (or use GPS / Pin Typed Address)"
+                              value={shippingAddress.mapUrl || ""}
+                              onChange={handleAddressChange}
+                            />
+                            {Number.isFinite(Number(shippingAddress.lat)) &&
+                              Number.isFinite(Number(shippingAddress.lng)) &&
+                              shippingAddress.lat !== null && (
+                                <iframe
+                                  title="Delivery location preview"
+                                  className="map-preview-frame"
+                                  loading="lazy"
+                                  src={`https://maps.google.com/maps?q=${shippingAddress.lat},${shippingAddress.lng}&z=15&output=embed`}
+                                />
+                              )}
+                          </div>
+
+                          <div className="form-group full">
+                            <label>Street Address / House / Flat *</label>
+                            <input
+                              name="line1"
+                              placeholder="Building name, Street, Area"
+                              value={shippingAddress.line1}
+                              onChange={handleAddressChange}
+                              required
+                            />
+                          </div>
+
+                          <div className="form-group">
+                            <label>City *</label>
+                            <input
+                              name="city"
+                              placeholder="City"
+                              value={shippingAddress.city}
+                              onChange={handleAddressChange}
+                              required
+                            />
+                          </div>
+
+                          <div className="form-group">
+                            <label>Pincode *</label>
+                            <input
+                              name="pincode"
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              autoComplete="postal-code"
+                              maxLength={6}
+                              placeholder="6-digit Pincode (384355)"
+                              value={shippingAddress.pincode}
+                              onChange={handleAddressChange}
+                              required
+                            />
+                          </div>
+
+                          <div className="form-group full">
+                            {isShippingPincodeAllowed ? (
+                              <div className="checkout-delivery-ok" role="status">
+                                ✓ Delivery available in Vadnagar (384355)
+                              </div>
+                            ) : (
+                              <div className="checkout-delivery-alert" role="alert">
+                                <p>
+                                  {!cleanShippingPincode
+                                    ? "Enter a 6-digit pincode. " + DELIVERY_RESTRICTION_MESSAGE
+                                    : !isShippingSixDigitPincode
+                                      ? "Please enter a valid 6-digit pincode. " + DELIVERY_RESTRICTION_MESSAGE
+                                      : DELIVERY_RESTRICTION_MESSAGE}
+                                </p>
+                                <button
+                                  type="button"
+                                  className="btn-visit-shop-inline"
+                                  onClick={() => openVisitShop()}
+                                >
+                                  Visit Shop
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="form-group full">
+                            <label>Payment Method</label>
+                            <div className="payment-radio-group">
+                              <label className="payment-radio-card active">
+                                <input
+                                  type="radio"
+                                  name="paymentMethod"
+                                  value="cod"
+                                  checked
+                                  readOnly
+                                />
+                                <div>
+                                  <strong>Cash on Delivery (COD)</strong>
+                                  <small>Pay cash when your garment arrives</small>
+                                </div>
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="checkout-step-actions">
+                          <button type="button" className="btn-outline" onClick={() => setCheckoutStep(1)}>
+                            ← Back
+                          </button>
+                          <button
+                            type="submit"
+                            className="btn-primary"
+                            disabled={isOrdering || !isShippingPincodeAllowed}
+                          >
+                            {isOrdering ? "Placing Order..." : `Place Order (₹${cartTotal.toLocaleString("en-IN")})`}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Column: Order Summary */}
+                <div className="cart-summary-col">
+                  <div className="summary-card">
+                    <h4>Order Summary</h4>
+                    <div className="summary-line">
+                      <span>Subtotal ({cartCount} items)</span>
+                      <span>₹{subTotal.toLocaleString("en-IN")}</span>
+                    </div>
+                    <div className="summary-line">
+                      <span>Vadnagar Delivery (384355)</span>
+                      <span className="text-free">FREE</span>
+                    </div>
+                    <div className="summary-rule" />
+                    <div className="summary-line total">
+                      <span>Total Payable</span>
+                      <span className="total-amount">₹{cartTotal.toLocaleString("en-IN")}</span>
+                    </div>
+                    <span className="secure-badge">🔒 Cash on Delivery Available</span>
+                    <p className="return-policy-note" style={{ marginTop: "10px", textAlign: "center" }}>
+                      2-Day Return for fit test only (tags intact)
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+
+      case "orders":
+        return (
+          <section className="store-orders">
+            <h3 className="page-heading">Order History ({orders.length})</h3>
+            {!orders.length ? (
+              <div className="empty-orders-state">
+                <h4>No orders found</h4>
+                <p>You have not placed any orders yet with {user?.email || "this account"}.</p>
+                <button className="btn-primary" onClick={() => setActiveTab("products")}>
+                  Explore Collections
+                </button>
+              </div>
+            ) : (
+              <div className="orders-list">
+                <div className="category-pills-bar" style={{ marginBottom: "10px" }}>
+                  {["all", "pending", "confirmed", "shipped", "delivered", "cancelled"].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`category-pill ${customerOrderFilter === st ? "active" : ""}`}
+                      onClick={() => setCustomerOrderFilter(st)}
+                    >
+                      {st === "all" ? `All (${orders.length})` : st.charAt(0).toUpperCase() + st.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                {orders
+                  .filter((o) => customerOrderFilter === "all" || (o.orderStatus || "pending").toLowerCase() === customerOrderFilter)
+                  .map((order) => (
+                  <div key={order._id} className="order-box">
+                    <div className="order-box-header">
+                      <div>
+                        <span className="order-ref">Order #{order._id.slice(-8).toUpperCase()}</span>
+                        <span className="order-date">
+                          Placed on{" "}
+                          {new Date(order.createdAt).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                      <span className={`status-pill status-${order.orderStatus || "pending"}`}>
+                        {order.orderStatus || "Processing"}
+                      </span>
+                    </div>
+
+                    <div className="order-items-grid">
+                      {(order.items || []).map((it, idx) => (
+                        <div key={idx} className="ordered-item-cell">
+                          <div className="ordered-item-main">
+                            <img
+                              src={resolveOrderItemImage(it, productImageById)}
+                              alt={it.name || "Garment"}
+                              className="ordered-item-thumb"
+                              loading="eager"
+                              decoding="async"
+                              onError={(e) => {
+                                e.currentTarget.onerror = null;
+                                e.currentTarget.src = FALLBACK_GARMENT_IMAGE;
+                              }}
+                            />
+                            <div className="ordered-item-info">
+                              <strong>{it.name}</strong>
+                              <span className="item-specs">
+                                Size: {it.size || "M"} • Qty: {it.quantity || 1} • ₹{Number(it.price || 0).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="order-box-footer">
+                      <div className="delivery-info">
+                        <small>Delivery Address:</small>
+                        <span>{order.shippingAddress?.fullName}, {order.shippingAddress?.line1}, {order.shippingAddress?.city} - {order.shippingAddress?.pincode}</span>
+                        {buildGoogleMapsUrl(order.shippingAddress) && (
+                          <div>
+                            <a
+                              href={buildGoogleMapsUrl(order.shippingAddress)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="order-map-link"
+                            >
+                              📍 View Location on Google Maps ↗
+                            </a>
+                          </div>
+                        )}
+                        <div className="return-policy-note">
+                          Return Policy: 2-Day Return for fit test only (tags intact)
+                        </div>
+                      </div>
+
+                      <div className="order-total-action">
+                        <div>
+                          <span className="order-grand-total">
+                            Total: ₹{Number(order.totalAmount || 0).toLocaleString("en-IN")}
+                          </span>
+                          {order.couponCode && Number(order.discountAmount || 0) > 0 && (
+                            <div className="coupon-feedback" style={{ marginTop: "4px", fontSize: "0.75rem" }}>
+                              {order.couponCode}: -₹{Number(order.discountAmount).toLocaleString("en-IN")} saved
+                            </div>
+                          )}
+                        </div>
+                        <div className="order-action-btns">
+                          <button
+                            className="btn-cancel"
+                            disabled={["delivered", "cancelled"].includes(order.orderStatus)}
+                            onClick={() => cancelOrder(order._id)}
+                          >
+                            {order.orderStatus === "cancelled" ? "Cancelled" : "Cancel Order"}
+                          </button>
+                          <button className="btn-support" onClick={handleCall}>
+                            Need Assistance?
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <>
+      {/* Main Navigation Header */}
+      <header className="site-header">
+        <div className="header-inner">
+          <div
+            className="brand-logo"
+            onClick={() => {
+              setCategoryFilter("all");
+              setFabricFilter("all");
+              setSearchTerm("");
+              navigateToTab("products");
+            }}
+          >
+            <img
+              src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+              alt="Ramanlal Somachandas Patel - Indian Fashion"
+              className="brand-logo-img"
+            />
+            <div className="brand-text-wrap">
+              <h1>INDIAN GARMENT</h1>
+              <span>AUTHENTIC ETHNIC & MODERN MENSWEAR</span>
+            </div>
+          </div>
+
+          <nav className="main-nav">
+            <ul>
+              <li
+                className={categoryFilter === "all" && activeTab === "products" ? "active" : ""}
+                onClick={() => {
+                  setCategoryFilter("all");
+                  setFabricFilter("all");
+                  setSearchTerm("");
+                  navigateToTab("products", { scrollToCatalog: true });
+                }}
+              >
+                Buy Online
+              </li>
+              <li
+                className={activeTab === "visit-shop" ? "active" : ""}
+                onClick={() => openVisitShop()}
+              >
+                Visit Shop
+              </li>
+              <li
+                className={categoryFilter === "Kurta" && activeTab === "products" ? "active" : ""}
+                onClick={() => {
+                  setCategoryFilter("Kurta");
+                  navigateToTab("products", { scrollToCatalog: true });
+                }}
+              >
+                Kurtas
+              </li>
+              <li
+                className={categoryFilter === "Cord Set" && activeTab === "products" ? "active" : ""}
+                onClick={() => {
+                  setCategoryFilter("Cord Set");
+                  navigateToTab("products", { scrollToCatalog: true });
+                }}
+              >
+                Cord Sets
+              </li>
+              <li
+                className={categoryFilter === "Shirt" && activeTab === "products" ? "active" : ""}
+                onClick={() => {
+                  setCategoryFilter("Shirt");
+                  navigateToTab("products", { scrollToCatalog: true });
+                }}
+              >
+                Shirts
+              </li>
+            </ul>
+          </nav>
+
+          <div className="header-utilities">
+            <button
+              className="utility-btn bag-btn"
+              onClick={() => navigateToTab("cart")}
+              aria-label="Shopping Bag"
+            >
+              Bag ({cartCount})
+            </button>
+
+            <button
+              className="utility-btn hide-on-mobile"
+              onClick={() => navigateToTab("orders")}
+            >
+              Orders
+            </button>
+
+            {isAdmin && onReturnToAdmin && (
+              <button className="utility-btn admin-btn" onClick={onReturnToAdmin}>
+                Admin
+              </button>
+            )}
+
+            {user?.email ? (
+              <button
+                className="utility-btn auth-action"
+                onClick={onLogout}
+                title={`Signed in as ${user.name || user.email}`}
+              >
+                <span className="user-text-full">Sign Out ({user.name || "Customer"})</span>
+                <span className="user-text-mobile">Sign Out</span>
+              </button>
+            ) : (
+              <button className="utility-btn auth-action primary" onClick={onLogin}>
+                Sign In
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Container */}
+      <main className="store-container">
+        {renderTabContent()}
+        {message && <div className="toast-bar">{message}</div>}
+
+        {/* Support Help Widget */}
+        <div className="support-widget" onClick={handleCall} title="Customer Assistance">
+          <span>Need Help? Call Us</span>
+        </div>
+      </main>
+
+      {/* Store Footer */}
+      <footer className="site-footer">
+        <div className="footer-inner">
+          <div className="footer-col">
+            <h4>{SHOP_NAME}</h4>
+            <p>Authentic ethnic &amp; modern menswear crafted for comfort and timeless style.</p>
+            <p className="footer-delivery-note">{DELIVERY_AVAILABILITY_NOTE}</p>
+          </div>
+          <div className="footer-col">
+            <h4>Shopping Options</h4>
+            <div className="footer-links">
+              <a
+                href="/visit-shop"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openVisitShop();
+                }}
+              >
+                Visit Shop
+              </a>
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setCategoryFilter("all");
+                  navigateToTab("products", { scrollToCatalog: true });
+                }}
+              >
+                Buy Online
+              </a>
+              <button type="button" onClick={() => navigateToTab("cart")}>
+                Shopping Bag ({cartCount})
+              </button>
+              <button type="button" onClick={() => navigateToTab("orders")}>
+                Orders
+              </button>
+            </div>
+          </div>
+          <div className="footer-col">
+            <h4>Store Contact</h4>
+            <p>Phone / WhatsApp: {SHOP_PHONE}</p>
+            {isShopFieldConfigured(SHOP_ADDRESS) && (
+              <>
+                <p>{SHOP_ADDRESS_EN}</p>
+                <p>{SHOP_ADDRESS_GU}</p>
+              </>
+            )}
+            {isShopFieldConfigured(SHOP_HOURS) && <p>Hours: {SHOP_HOURS}</p>}
+          </div>
+        </div>
+      </footer>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
+        <button
+          className={activeTab === "products" ? "active" : ""}
+          onClick={() => {
+            setCategoryFilter("all");
+            setFabricFilter("all");
+            setSearchTerm("");
+            navigateToTab("products", { scrollToCatalog: true });
+          }}
+        >
+          Buy Online
+        </button>
+        <button
+          className={activeTab === "visit-shop" ? "active" : ""}
+          onClick={() => openVisitShop()}
+        >
+          Visit Shop
+        </button>
+        <button
+          className={activeTab === "cart" ? "active" : ""}
+          onClick={() => navigateToTab("cart")}
+        >
+          Bag ({cartCount})
+        </button>
+        <button
+          className={activeTab === "orders" ? "active" : ""}
+          onClick={() => navigateToTab("orders")}
+        >
+          Orders
+        </button>
+      </nav>
+    </>
+  );
+}
+
+export default Dashboard;

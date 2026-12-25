@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Indian Garment</string>
+    <string name="title_activity_main">Indian Garment</string>
+    <string name="package_name">com.IndianGarment.app</string>
+    <string name="custom_url_scheme">com.IndianGarment.app</string>
+    <string name="google_web_client_id">280356490325-8630kbfkj1qp7bj5se21mg82at0nplc8.apps.googleusercontent.com</string>
+    <string name="google_android_client_id">280356490325-tsbr830ia25bjorkjbquhg97j4mhq7dt.apps.googleusercontent.com</string>
+</resources>

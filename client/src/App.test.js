@@ -1,0 +1,303 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import App from "./App";
+import Dashboard, { getProductSizes, getCartItemSizes } from "./Dashboard";
+import VisitShopPage from "./VisitShopPage";
+import {
+  authApi,
+  buildGoogleMapsUrl,
+  buildOrderMailtoUrl,
+  buildOrderWhatsAppUrl,
+  buildProductShareUrl,
+  calculateDiscount,
+  extractSharedProductId,
+  normalizeWhatsAppDigits,
+  resolveOrderItemImage,
+  shareProductLink,
+  API_BASE,
+  PUBLIC_STORE_URL,
+} from "./api";
+import {
+  DELIVERY_PINCODES,
+  isDeliveryPincodeAllowed,
+} from "./shopConfig";
+
+beforeAll(() => {
+  window.scrollTo = jest.fn();
+  if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+    Element.prototype.scrollIntoView = jest.fn();
+  }
+});
+
+test("renders Indian Garment storefront brand and navigation", () => {
+  render(<App />);
+  expect(screen.getByRole("heading", { level: 1, name: /Indian Garment/i })).toBeInTheDocument();
+  expect(screen.getByLabelText(/Shopping Bag/i)).toBeInTheDocument();
+  expect(screen.getByText(/Sign In/i)).toBeInTheDocument();
+});
+
+test("returns zero promo discount since promo offers are disabled", () => {
+  expect(calculateDiscount("FIRST10", 1500)).toEqual({
+    code: "",
+    label: "",
+    discount: 0,
+  });
+  expect(calculateDiscount("FESTIVE10", 2000).discount).toBe(0);
+  expect(calculateDiscount("ROYAL500", 2000).discount).toBe(0);
+  expect(calculateDiscount("INVALID", 5000).discount).toBe(0);
+});
+
+test("resolves Google Maps URLs from map link, coordinates, or address fallback", () => {
+  expect(buildGoogleMapsUrl({ mapUrl: "https://maps.google.com/?q=23.02,72.57" })).toBe(
+    "https://maps.google.com/?q=23.02,72.57"
+  );
+  expect(buildGoogleMapsUrl({ lat: 23.0225, lng: 72.5714 })).toBe(
+    "https://www.google.com/maps?q=23.0225,72.5714"
+  );
+  expect(buildGoogleMapsUrl({ line1: "CG Road", city: "Ahmedabad", pincode: "380009" })).toContain(
+    "https://www.google.com/maps/search/?api=1&query="
+  );
+});
+
+test("resolves order item image thumbnails cleanly", () => {
+  const map = { p1: "/api/products/p1/image?v=2" };
+  expect(resolveOrderItemImage({ product: "p1" }, map)).toBe(`${API_BASE}/api/products/p1/image?v=2`);
+  expect(resolveOrderItemImage({ product: "p2" }, map)).toBe(`${API_BASE}/api/products/p2/image`);
+  expect(resolveOrderItemImage({ img: "http://example.com/kurta.jpg" }, {})).toBe(
+    "https://example.com/kurta.jpg"
+  );
+});
+
+test("restricts cart bag sizes to product created sizes", () => {
+  const kurta = { _id: "k1", size: ["M", "XL"] };
+  expect(getProductSizes(kurta)).toEqual(["M", "XL"]);
+  expect(getCartItemSizes({ _id: "k1", size: "M", availableSizes: ["S", "M", "L"] }, [kurta])).toEqual([
+    "M",
+    "XL",
+  ]);
+  expect(getCartItemSizes({ _id: "k2", size: "Free Size" }, [kurta])).toEqual(["Free Size"]);
+});
+
+test("builds WhatsApp order links for both store admin and client", () => {
+  expect(normalizeWhatsAppDigits("8866398458")).toBe("918866398458");
+  const order = {
+    _id: "67691234abcd5678ef901234",
+    totalAmount: 1499,
+    orderStatus: "confirmed",
+    items: [{ name: "Silk Kurta", size: "L", quantity: 1 }],
+    shippingAddress: { fullName: "Aarav", phone: "9876543210", line1: "CG Rd", city: "Ahmedabad", pincode: "380009" },
+  };
+  const adminUrl = buildOrderWhatsAppUrl(order, "8866398458", "admin");
+  const clientUrl = buildOrderWhatsAppUrl(order, order.shippingAddress.phone, "client");
+  expect(adminUrl).toContain("https://wa.me/918866398458?text=");
+  expect(decodeURIComponent(adminUrl)).toContain("Silk Kurta");
+  expect(clientUrl).toContain("https://wa.me/919876543210?text=");
+  expect(decodeURIComponent(clientUrl)).toContain("CONFIRMED");
+  const mailUrl = buildOrderMailtoUrl(order, "dnsptl2004@gmail.com,parth1821995@gmail.com");
+  expect(mailUrl).toContain("mailto:dnsptl2004@gmail.com,parth1821995@gmail.com?subject=");
+  expect(decodeURIComponent(mailUrl)).toContain("Silk Kurta");
+});
+
+test("renders shopping choice cards, /visit-shop page without placeholders, and product prefill", () => {
+  window.history.pushState({}, "", "/");
+  render(<App />);
+  expect(screen.getByText(/How would you like to shop\?/i)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Visit Our Shop/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Shop Online/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Visit Our Shop/i }));
+  expect(window.location.pathname).toBe("/visit-shop");
+  expect(screen.getByText(/Book an In-Store Visit/i)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Call Now/i })).toHaveAttribute("href", "tel:+918866398458");
+  expect(screen.getByRole("link", { name: /WhatsApp Us/i })).toHaveAttribute(
+    "href",
+    expect.stringContaining("https://wa.me/918866398458")
+  );
+  expect(screen.getByRole("link", { name: /Get Directions/i })).toHaveAttribute(
+    "href",
+    expect.stringContaining("https://www.google.com/maps/search/?api=1&query=")
+  );
+  expect(screen.getByTitle(/Indian Garment Store Location/i)).toBeInTheDocument();
+  expect(screen.getAllByText(/Vadnagar, Gujarat - 384355/i).length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText(/વડનગર, ગુજરાત - ૩૮૪૩૫૫/).length).toBeGreaterThanOrEqual(1);
+  // Placeholder opening hours stay hidden
+  expect(screen.queryByText(/PLACEHOLDER_/i)).not.toBeInTheDocument();
+});
+
+test("prefills VisitShopPage when opened via Try in Shop", () => {
+  render(
+    <VisitShopPage
+      initialProduct="Royal Silk Kurta"
+      initialCategory="Kurta"
+      onBackToCatalog={() => {}}
+    />
+  );
+  expect(screen.getByDisplayValue("Royal Silk Kurta")).toBeInTheDocument();
+  expect(screen.getByDisplayValue(/I would like to try "Royal Silk Kurta"/i)).toBeInTheDocument();
+});
+
+test("builds and extracts shareable product links and handles native share / clipboard", async () => {
+  const shareUrl = buildProductShareUrl({ _id: "6769abcd1234567890ef1234" });
+  expect(shareUrl).toContain("/?product=6769abcd1234567890ef1234");
+  expect(extractSharedProductId("?product=6769abcd1234567890ef1234", "/")).toBe(
+    "6769abcd1234567890ef1234"
+  );
+  expect(extractSharedProductId("", "/product/6769abcd1234567890ef9999")).toBe(
+    "6769abcd1234567890ef9999"
+  );
+
+  // Capacitor native origin should always resolve to PUBLIC_STORE_URL
+  const origCap = window.Capacitor;
+  window.Capacitor = { isNativePlatform: () => true };
+  expect(buildProductShareUrl({ _id: "prod99" })).toBe(`${PUBLIC_STORE_URL}/?product=prod99`);
+  window.Capacitor = origCap;
+
+  // Fallback clipboard copy when navigator.share is unavailable
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+  const res = await shareProductLink({ _id: "prod42", name: "Silk Kurta", price: 1499 });
+  expect(res.method).toBe("copied");
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/?product=prod42"));
+});
+
+test("displays Vadnagar (384355) delivery notice, checks product delivery pincode, blocks 380001 and allows 384355 checkout", async () => {
+  expect(DELIVERY_PINCODES).toEqual(["384355"]);
+  expect(isDeliveryPincodeAllowed("384355")).toBe(true);
+  expect(isDeliveryPincodeAllowed("380001")).toBe(false);
+
+  const sampleProduct = {
+    _id: "6769abcd1234567890ef1234",
+    name: "Royal Silk Kurta",
+    category: "Kurta",
+    price: 1499,
+    fabric: "Silk",
+    size: ["M", "L"],
+    img: "https://example.com/kurta.jpg",
+    inStock: true,
+  };
+
+  const getSpy = jest.spyOn(authApi, "get").mockImplementation((url) => {
+    if (String(url).includes("/products")) {
+      return Promise.resolve({ data: [sampleProduct] });
+    }
+    if (String(url).includes("/checkout/orders")) {
+      return Promise.resolve({ data: [] });
+    }
+    if (String(url).includes("/checkout/addresses")) {
+      return Promise.resolve({
+        data: [
+          {
+            _id: "addr-bad",
+            fullName: "Aarav Ahmedabad",
+            phone: "9876543210",
+            line1: "CG Road",
+            city: "Ahmedabad",
+            pincode: "380001",
+          },
+          {
+            _id: "addr-ok",
+            fullName: "Aarav Vadnagar",
+            phone: "9876543210",
+            line1: "Mator Bazar",
+            city: "Vadnagar",
+            pincode: "384355",
+          },
+        ],
+      });
+    }
+    return Promise.resolve({ data: [] });
+  });
+
+  const postSpy = jest.spyOn(authApi, "post").mockImplementation((url, payload) => {
+    if (String(url).includes("/checkout/create-order")) {
+      return Promise.resolve({
+        data: {
+          _id: "6769abcd1234567890ef8888",
+          totalAmount: payload.totalAmount,
+          shippingAddress: payload.shippingAddress,
+          user: payload.user,
+          items: payload.items,
+          notifications: { email: { admin: { status: "sent" } } },
+        },
+      });
+    }
+    return Promise.resolve({ data: {} });
+  });
+
+  localStorage.setItem(
+    "ig_cart_v1",
+    JSON.stringify([{ ...sampleProduct, size: "M", availableSizes: ["M", "L"], quantity: 1 }])
+  );
+  window.history.pushState({}, "", "/");
+
+  try {
+    render(
+      <Dashboard
+        user={{ name: "Aarav", email: "aarav@example.com" }}
+        onLogout={() => {}}
+        onLogin={() => {}}
+      />
+    );
+
+    // Buy Online card & footer notice
+    expect(
+      screen.getAllByText(/Online delivery available only in Vadnagar \(384355\)/i).length
+    ).toBeGreaterThanOrEqual(2);
+
+    // Open product detail modal & check delivery pincode box
+    fireEvent.click(await screen.findByText("Royal Silk Kurta"));
+    const dialog = await screen.findByRole("dialog", { name: "Royal Silk Kurta" });
+    const pinCheckInput = within(dialog).getByLabelText("Check delivery pincode");
+    const checkBtn = within(dialog).getByRole("button", { name: "Check" });
+
+    fireEvent.change(pinCheckInput, { target: { value: "380001" } });
+    fireEvent.click(checkBtn);
+    expect(within(dialog).getByText(/Not available for 380001/i)).toBeInTheDocument();
+
+    fireEvent.change(pinCheckInput, { target: { value: "384355" } });
+    fireEvent.click(checkBtn);
+    expect(
+      within(dialog).getByText(/Available: Online delivery available in Vadnagar \(384355\)/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByLabelText("Close"));
+
+    // Go to Shopping Bag -> Delivery Details (confirm promo code input is removed)
+    fireEvent.click(screen.getByLabelText("Shopping Bag"));
+    expect(screen.queryByPlaceholderText(/Promo code/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Proceed to Delivery Details/i }));
+
+    // Clicking saved address with 380001 disables Place Order and shows Vadnagar notice + Visit Shop button
+    fireEvent.click(await screen.findByText(/Aarav Ahmedabad/i));
+    const placeOrderBtn = screen.getByRole("button", { name: /Place Order/i });
+    expect(placeOrderBtn).toBeDisabled();
+    const deliveryAlert = screen.getByRole("alert");
+    expect(
+      within(deliveryAlert).getByText(
+        /Sorry, we currently deliver only in Vadnagar \(384355\)\. You're welcome to visit our shop\./i
+      )
+    ).toBeInTheDocument();
+    expect(within(deliveryAlert).getByRole("button", { name: "Visit Shop" })).toBeInTheDocument();
+
+    // Selecting saved address with 384355 enables Place Order and completes order
+    fireEvent.click(screen.getByText(/Aarav Vadnagar/i));
+    expect(placeOrderBtn).toBeEnabled();
+    fireEvent.click(placeOrderBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Order Confirmed/i)).toBeInTheDocument();
+    });
+    expect(postSpy).toHaveBeenCalledWith(
+      "/checkout/create-order",
+      expect.objectContaining({
+        shippingAddress: expect.objectContaining({ pincode: "384355" }),
+      })
+    );
+  } finally {
+    localStorage.removeItem("ig_cart_v1");
+    getSpy.mockRestore();
+    postSpy.mockRestore();
+  }
+});

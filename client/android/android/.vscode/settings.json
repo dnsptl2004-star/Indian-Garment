@@ -1,0 +1,12 @@
+{
+  "java.jdt.ls.java.home": "C:\Program Files (x86)\Common Files\Oracle\Java",
+  "java.import.gradle.java.home": "C:\Program Files (x86)\Common Files\Oracle\Java",
+  "java.configuration.runtimes": [
+    {
+      "name": "JavaSE-21",
+      "path": "C:\Program Files (x86)\Common Files\Oracle\Java",
+      "default": true
+    }
+  ],
+  "java.settings.url": "file:///C:/Users/dnspt/OneDrive/Desktop/fullstack/client/android/android"
+}

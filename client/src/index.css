@@ -1,0 +1,88 @@
+/* ========================================================
+   INDIAN GARMENT - Professional Fashion Retail Design System
+   Inspired by luxury e-commerce (FabIndia, Manyavar, Zara, Myntra Luxe)
+   ======================================================== */
+
+:root {
+  /* Brand Heritage Palette */
+  --p-primary: #800020;            /* Rich Burgundy / Heritage Maroon */
+  --p-primary-hover: #67001a;
+  --p-primary-light: #fdf2f4;
+  --p-secondary: #92400e;          /* Warm Heritage Brass / Ochre */
+  --p-secondary-hover: #78350f;
+  --p-dark: #111827;               /* Deep Charcoal Black */
+  --p-dark-soft: #1f2937;
+  
+  /* Clean Retail Canvas & Surfaces */
+  --p-bg: #faf9f6;                 /* Warm Off-White Fashion Canvas */
+  --p-bg-white: #ffffff;
+  --p-surface: #ffffff;
+  --p-surface-muted: #f4f3ef;
+  --p-surface-elevated: #ffffff;
+  
+  /* Borders */
+  --p-border: #e7e5e4;             /* Clean Hairline Stone Border */
+  --p-border-dark: #111827;
+  --p-border-subtle: #f0eeeb;
+  
+  /* Text */
+  --p-text: #171717;               /* Crisp High-Contrast Black */
+  --p-text-secondary: #44403c;     /* Refined Body Stone */
+  --p-muted: #78716c;              /* Warm Neutral Muted */
+  --p-muted-light: #a8a29e;
+  
+  /* Modern E-Commerce Accents */
+  --p-success: #15803d;
+  --p-success-bg: #f0fdf4;
+  --p-danger: #b91c1c;
+  --p-danger-bg: #fef2f2;
+  
+  /* Elevated Subtle Shadows */
+  --p-radius-sm: 4px;
+  --p-radius: 6px;
+  --p-radius-md: 10px;
+  --p-radius-lg: 14px;
+  --p-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --p-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
+  --p-shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.03);
+  --p-transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  
+  /* Typography */
+  --p-font-main: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --p-font-display: 'Playfair Display', Georgia, serif;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: clip;
+  font-family: var(--p-font-main);
+  background-color: var(--p-bg);
+  color: var(--p-text);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button, a, input, select, textarea {
+  font-family: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+  outline: none;
+  transition: var(--p-transition);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
