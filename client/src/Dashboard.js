@@ -1309,18 +1309,6 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       case "products":
         return (
           <>
-            {/* Editorial Hero Banner */}
-            <section className="store-hero-banner" aria-label="Indian Garment Collection">
-              <div className="hero-inner">
-                <span className="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>
-                <h2 className="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>
-                <p className="hero-subtitle">
-                  Explore pure handloom kurtas, tailored cord sets, and contemporary shirts —
-                  crafted for timeless comfort and everyday elegance.
-                </p>
-              </div>
-            </section>
-
             {/* How would you like to shop? */}
             <section className="shop-choice-section" aria-label="Shopping Options">
               <h2 className="shop-choice-heading">How would you like to shop?</h2>

@@ -336,20 +336,21 @@
 /* Product Card */
 .product-card {
   background: #ffffff;
-  border: 1px solid #e7e5e4;
-  border-radius: 6px;
+  border: 1px solid rgba(23, 23, 23, 0.08);
+  border-radius: 10px;
   overflow: hidden;
   cursor: pointer;
-  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  transition: transform 0.24s ease, box-shadow 0.24s ease, border-color 0.24s ease;
   display: flex;
   flex-direction: column;
   position: relative;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.025);
 }
 
 .product-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.06);
-  border-color: #d6d3d1;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.08);
+  border-color: rgba(128, 0, 32, 0.28);
 }
 
 .product-image-container {
@@ -583,10 +584,11 @@
 /* Catalog Page Toolbar */
 .catalog-toolbar {
   background: #ffffff;
-  border: 1px solid #e7e5e4;
-  border-radius: 8px;
+  border: 1px solid rgba(23, 23, 23, 0.08);
+  border-radius: 12px;
   padding: 22px 24px;
-  margin-bottom: 32px;
+  margin-bottom: 28px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.03);
 }
 
 .toolbar-top {
@@ -652,13 +654,14 @@
   padding-bottom: 12px;
   margin-bottom: 14px;
   border-bottom: 1px solid #f3f4f6;
+  scrollbar-width: thin;
 }
 
 .category-pill {
-  background: #ffffff;
-  border: 1px solid #d6d3d1;
+  background: #faf9f6;
+  border: 1px solid #e7e5e4;
   color: #4b5563;
-  padding: 7px 16px;
+  padding: 8px 16px;
   border-radius: 999px;
   font-size: 0.82rem;
   font-weight: 600;
@@ -670,12 +673,14 @@
 .category-pill:hover {
   border-color: #171717;
   color: #171717;
+  background: #ffffff;
 }
 
 .category-pill.active {
   background: #171717;
   border-color: #171717;
   color: #ffffff;
+  box-shadow: 0 3px 10px rgba(23, 23, 23, 0.16);
 }
 
 .sub-filters-bar {
@@ -723,6 +728,7 @@
   background: #800020;
   border-color: #800020;
   color: #ffffff;
+  box-shadow: 0 2px 8px rgba(128, 0, 32, 0.2);
 }
 
 .sort-group {
@@ -3028,54 +3034,18 @@
   border-top: 1px dashed #d6d3d1;
 }
 
-/* Store Hero Banner */
-.store-hero-banner {
-  background: linear-gradient(135deg, #fffdfb 0%, #fdf2f4 100%);
-  border: 1px solid #e7e5e4;
-  border-radius: 10px;
-  padding: 36px 28px;
-  margin-bottom: 24px;
-  text-align: center;
-}
-
-.hero-eyebrow {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: #800020;
-  margin-bottom: 8px;
-}
-
-.hero-title {
-  font-family: "Playfair Display", Georgia, serif;
-  font-size: clamp(1.5rem, 3.2vw, 2.3rem);
-  font-weight: 700;
-  color: #171717;
-  margin: 0 0 10px;
-  line-height: 1.2;
-}
-
-.hero-subtitle {
-  max-width: 680px;
-  margin: 0 auto;
-  color: #57534e;
-  font-size: 0.96rem;
-  line-height: 1.55;
-}
-
 /* How Would You Like To Shop Section */
 .shop-choice-section {
-  margin-bottom: 28px;
+  margin: 4px 0 28px;
 }
 
 .shop-choice-heading {
   font-family: "Playfair Display", Georgia, serif;
-  font-size: 1.5rem;
+  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
   color: #171717;
   text-align: center;
   margin: 0 0 18px;
+  letter-spacing: 0.2px;
 }
 
 .shop-choice-grid {
@@ -3085,30 +3055,37 @@
 }
 
 .shop-choice-card {
-  background: #ffffff;
-  border: 1px solid #e7e5e4;
-  border-radius: 10px;
-  padding: 26px 24px;
+  background: linear-gradient(180deg, #ffffff 0%, #fcfbfa 100%);
+  border: 1px solid rgba(23, 23, 23, 0.08);
+  border-top: 3px solid #800020;
+  border-radius: 12px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 6px 24px rgba(23, 23, 23, 0.045);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.shop-choice-card:nth-child(2) {
+  border-top-color: #171717;
 }
 
 .shop-choice-card:hover {
-  transform: translateY(-2px);
-  border-color: #800020;
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(23, 23, 23, 0.08);
+  border-color: rgba(128, 0, 32, 0.45);
 }
 
 .shop-choice-tag {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 1.4px;
   color: #800020;
   background: #fdf2f4;
+  border: 1px solid #f5d0d8;
   padding: 4px 10px;
   border-radius: 999px;
 }
@@ -3116,22 +3093,25 @@
 .shop-choice-card h3 {
   font-family: "Playfair Display", Georgia, serif;
   font-size: 1.35rem;
-  margin: 0;
+  margin: 2px 0 0;
   color: #171717;
 }
 
 .shop-choice-card p {
-  margin: 0 0 8px;
+  margin: 0;
   color: #57534e;
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   line-height: 1.5;
 }
 
 .btn-shop-choice {
+  margin-top: auto;
   padding: 11px 22px;
   border-radius: 6px;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
   cursor: pointer;
   border: 1px solid transparent;
   transition: all 0.2s ease;
@@ -3706,9 +3686,13 @@
 }
 
 @media (max-width: 768px) {
-  .store-hero-banner {
-    padding: 22px 14px;
-    margin-bottom: 16px;
+  .shop-choice-section {
+    margin: 2px 0 18px;
+  }
+
+  .shop-choice-heading {
+    font-size: 1.22rem;
+    margin-bottom: 12px;
   }
 
   .shop-choice-grid,
@@ -3716,13 +3700,20 @@
   .visit-row-two,
   .footer-inner {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 12px;
   }
 
   .shop-choice-card,
   .visit-info-card,
   .visit-form-card {
-    padding: 18px 16px;
+    padding: 18px 15px;
+    border-radius: 10px;
+  }
+
+  .btn-shop-choice {
+    width: 100%;
+    min-height: 44px;
+    text-align: center;
   }
 
   .site-footer {
