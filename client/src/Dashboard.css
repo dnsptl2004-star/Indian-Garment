@@ -4251,27 +4251,45 @@
 
 @media (max-width: 768px) {
   .shooting-shirting-section {
-    padding: 18px 14px;
+    padding: 16px 12px;
     margin-bottom: 18px;
     border-radius: 10px;
   }
 
   .ss-top-bar {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 10px;
     margin-bottom: 14px;
+    padding-bottom: 12px;
+  }
+
+  .ss-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.4px;
+    padding: 5px 10px;
+    justify-content: center;
+    text-align: center;
   }
 
   .ss-lang-toggle {
     width: 100%;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 4px;
   }
 
   .ss-lang-btn {
-    flex: 1;
-    min-height: 40px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.86rem;
     text-align: center;
+  }
+
+  .ss-layout-grid {
+    gap: 16px;
   }
 
   .ss-visual-col {
@@ -4279,18 +4297,83 @@
     gap: 10px;
   }
 
-  .ss-photo-card.secondary .ss-photo-wrap,
   .ss-photo-wrap {
     aspect-ratio: 16 / 10;
   }
 
+  .ss-photo-card.secondary .ss-photo-wrap {
+    aspect-ratio: 4 / 3;
+  }
+
+  .ss-price-ribbon {
+    font-size: 0.76rem;
+    padding: 4px 10px;
+    left: 8px;
+    bottom: 8px;
+  }
+
+  .ss-photo-card figcaption {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  .ss-heading {
+    font-size: 1.28rem;
+    line-height: 1.28;
+  }
+
+  .shooting-shirting-section.is-gujarati .ss-heading {
+    font-size: 1.22rem;
+    line-height: 1.4;
+  }
+
+  .ss-description,
+  .ss-supporting-text {
+    font-size: 0.88rem;
+    line-height: 1.58;
+  }
+
+  .ss-price-banner {
+    padding: 14px;
+  }
+
+  .ss-price-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .ss-price-range-tag {
+    font-size: 0.88rem;
+  }
+
+  .ss-price-headline {
+    font-size: 0.96rem;
+  }
+
+  .ss-highlights-list {
+    font-size: 0.84rem;
+    gap: 5px;
+  }
+
+  .ss-shop-card {
+    padding: 14px 12px;
+  }
+
+  .ss-shop-meta p {
+    font-size: 0.84rem;
+  }
+
   .ss-shop-actions {
     grid-template-columns: 1fr;
+    gap: 8px;
   }
 
   .ss-action-btn,
   .ss-cta-btn {
     width: 100%;
     min-height: 44px;
+    font-size: 0.86rem;
   }
 }

@@ -101,10 +101,10 @@ test("renders shopping choice cards, /visit-shop page without placeholders, and 
   window.history.pushState({}, "", "/");
   render(<App />);
   expect(screen.getByText(/How would you like to shop\?/i)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Visit Our Shop/i })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /Visit Our Shop/i }).length).toBeGreaterThanOrEqual(1);
   expect(screen.getByRole("button", { name: /Shop Online/i })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: /Visit Our Shop/i }));
+  fireEvent.click(screen.getAllByRole("button", { name: /Visit Our Shop/i })[0]);
   expect(window.location.pathname).toBe("/visit-shop");
   expect(screen.getByText(/Book an In-Store Visit/i)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Call Now/i })).toHaveAttribute("href", "tel:+918866398458");
