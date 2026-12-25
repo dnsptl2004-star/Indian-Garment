@@ -50,6 +50,7 @@
   /* Typography */
   --p-font-main: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --p-font-display: 'Playfair Display', Georgia, serif;
+  --p-font-gujarati: 'Noto Sans Gujarati', 'Nirmala UI', 'Shruti', 'Outfit', sans-serif;
 }
 
 html, body {

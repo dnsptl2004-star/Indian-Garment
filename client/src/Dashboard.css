@@ -3887,3 +3887,410 @@
     font-size: 0.6rem;
   }
 }
+
+/* ==========================================================================
+   BILINGUAL SHOOTING & SHIRTING COLLECTION SECTION (EN + GU)
+   ========================================================================== */
+.shooting-shirting-section {
+  background: linear-gradient(145deg, #ffffff 0%, #faf8f4 58%, #fdf2f4 100%);
+  border: 1px solid #e7e5e4;
+  border-radius: 14px;
+  padding: 28px;
+  margin-bottom: 28px;
+  box-shadow: 0 8px 26px rgba(17, 24, 39, 0.05);
+  transition: box-shadow 0.25s ease;
+}
+
+.shooting-shirting-section.is-gujarati {
+  font-family: var(--p-font-gujarati);
+  line-height: 1.65;
+}
+
+.ss-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #ece8e1;
+}
+
+.ss-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #fdf2f4;
+  border: 1px solid #f5c2cd;
+  color: #800020;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.ss-lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f5f3ee;
+  border: 1px solid #d6d3d1;
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.ss-lang-btn {
+  border: 0;
+  background: transparent;
+  color: #57534e;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ss-lang-btn:hover {
+  color: #171717;
+}
+
+.ss-lang-btn.active {
+  background: #800020;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(128, 0, 32, 0.22);
+}
+
+.ss-lang-sep {
+  color: #a8a29e;
+  font-size: 0.8rem;
+  user-select: none;
+}
+
+.ss-layout-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 28px;
+  align-items: stretch;
+}
+
+.ss-visual-col {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.ss-photo-card {
+  margin: 0;
+  background: #ffffff;
+  border: 1px solid #e7e5e4;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.ss-photo-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(128, 0, 32, 0.1);
+}
+
+.ss-photo-wrap {
+  position: relative;
+  overflow: hidden;
+  background: #f5f3ee;
+  aspect-ratio: 16 / 10;
+}
+
+.ss-photo-card.secondary .ss-photo-wrap {
+  aspect-ratio: 16 / 10;
+  background: #141414;
+}
+
+.ss-photo-card.secondary .ss-photo-wrap img {
+  object-fit: contain;
+}
+
+.ss-photo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ss-photo-card:hover .ss-photo-wrap img {
+  transform: scale(1.04);
+}
+
+.ss-price-ribbon {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  background: rgba(23, 23, 23, 0.9);
+  color: #ffffff;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.ss-photo-card figcaption {
+  padding: 10px 14px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #44403c;
+  background: #ffffff;
+}
+
+.ss-content-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ss-heading {
+  font-family: var(--p-font-display);
+  font-size: clamp(1.45rem, 2.5vw, 2rem);
+  font-weight: 700;
+  color: #171717;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.shooting-shirting-section.is-gujarati .ss-heading {
+  font-family: var(--p-font-gujarati);
+  line-height: 1.35;
+}
+
+.ss-description {
+  margin: 0;
+  color: #44403c;
+  font-size: 0.96rem;
+  line-height: 1.6;
+}
+
+.ss-price-banner {
+  background: linear-gradient(135deg, #171717 0%, #2c1319 100%);
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 16px 18px;
+  box-shadow: 0 6px 18px rgba(23, 23, 23, 0.12);
+}
+
+.ss-price-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ss-price-range-tag {
+  background: #800020;
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+
+.ss-price-headline {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fafaf9;
+}
+
+.ss-highlights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+  color: #e7e5e4;
+}
+
+.ss-highlights-list li::before {
+  content: "✓ ";
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.ss-primary-cta-row {
+  display: flex;
+}
+
+.ss-cta-btn {
+  width: 100%;
+  background: #800020;
+  color: #ffffff;
+  border: 0;
+  border-radius: 6px;
+  padding: 14px 20px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(128, 0, 32, 0.22);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.ss-cta-btn:hover {
+  background: #600018;
+  transform: translateY(-1px);
+}
+
+.ss-supporting-text {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #57534e;
+  line-height: 1.6;
+}
+
+.ss-shop-card {
+  background: #ffffff;
+  border: 1px solid #e7e5e4;
+  border-radius: 10px;
+  padding: 16px;
+  margin-top: auto;
+}
+
+.ss-shop-card h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #171717;
+  border-bottom: 1px solid #f5f5f4;
+  padding-bottom: 8px;
+}
+
+.ss-shop-meta p {
+  margin: 0 0 6px;
+  font-size: 0.86rem;
+  color: #44403c;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ss-phone-link {
+  color: #800020;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.ss-shop-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ss-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 10px 8px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 42px;
+  border: 1px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.ss-action-btn.visit {
+  background: #171717;
+  color: #ffffff;
+}
+
+.ss-action-btn.visit:hover {
+  background: #2e2e2e;
+}
+
+.ss-action-btn.directions {
+  background: #fdf2f4;
+  color: #800020;
+  border-color: #f5c2cd;
+}
+
+.ss-action-btn.directions:hover {
+  background: #800020;
+  color: #ffffff;
+}
+
+.ss-action-btn.call {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #a7f3d0;
+}
+
+.ss-action-btn.call:hover {
+  background: #047857;
+  color: #ffffff;
+}
+
+@media (max-width: 960px) {
+  .ss-layout-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .ss-visual-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .shooting-shirting-section {
+    padding: 18px 14px;
+    margin-bottom: 18px;
+    border-radius: 10px;
+  }
+
+  .ss-top-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .ss-lang-toggle {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ss-lang-btn {
+    flex: 1;
+    min-height: 40px;
+    text-align: center;
+  }
+
+  .ss-visual-col {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .ss-photo-card.secondary .ss-photo-wrap,
+  .ss-photo-wrap {
+    aspect-ratio: 16 / 10;
+  }
+
+  .ss-shop-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .ss-action-btn,
+  .ss-cta-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}

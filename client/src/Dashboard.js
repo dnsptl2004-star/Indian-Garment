@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import "./Dashboard.css";
 import VisitShopPage from "./VisitShopPage";
+import ShootingShirtingSection from "./ShootingShirtingSection";
+import { FABRIC_LANGUAGE_STORAGE_KEY } from "./shootingShirtingContent";
 import {
   SHOP_NAME,
   SHOP_ADDRESS,
@@ -127,6 +129,14 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const [message, setMessage] = useState("");
   const [copiedShareId, setCopiedShareId] = useState("");
   const [showShopInfoModal, setShowShopInfoModal] = useState(false);
+  const [fabricLanguage, setFabricLanguage] = useState(() => {
+    if (typeof window === "undefined") return "en";
+    try {
+      return window.localStorage.getItem(FABRIC_LANGUAGE_STORAGE_KEY) === "gu" ? "gu" : "en";
+    } catch {
+      return "en";
+    }
+  });
   const [userPrefs, setUserPrefs] = useState(() => {
     const saved = readStoredJson(USER_PREFS_STORAGE_KEY, {});
     return {
@@ -1352,6 +1362,12 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 </div>
               </div>
             </section>
+
+            <ShootingShirtingSection
+              language={fabricLanguage}
+              onChangeLanguage={setFabricLanguage}
+              onVisitShop={() => openVisitShop()}
+            />
 
             <section id="catalog-section" className="store-catalog">
             <div className="catalog-toolbar">
