@@ -1172,7 +1172,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             alt={p.name}
             onError={handleImgError}
             loading="eager"
-            fetchPriority={idx < 4 ? "high" : "auto"}
+            fetchpriority={idx < 4 ? "high" : "auto"}
             decoding="async"
           />
 

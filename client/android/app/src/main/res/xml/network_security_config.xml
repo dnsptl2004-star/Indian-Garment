@@ -7,7 +7,6 @@
   </base-config>
   <domain-config cleartextTrafficPermitted="true">
     <domain includeSubdomains="true">indian-garment-5dyf.onrender.com</domain>
-    <domain includeSubdomains="true">indian-garment-1.onrender.com</domain>
     <domain includeSubdomains="true">localhost</domain>
   </domain-config>
 </network-security-config>

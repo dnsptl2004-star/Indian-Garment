@@ -9,7 +9,6 @@ const config: CapacitorConfig = {
     hostname: 'localhost',
     allowNavigation: [
       'indian-garment-5dyf.onrender.com',
-      'indian-garment-1.onrender.com',
       'indiangarment.vercel.app',
       'localhost:5000'
     ]

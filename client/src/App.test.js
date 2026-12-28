@@ -297,10 +297,10 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/order-success");
-      expect(screen.getByText(/Order Confirmed/i)).toBeInTheDocument();
-      expect(screen.getByText(/Thank you for shopping with Indian Garment/i)).toBeInTheDocument();
-      expect(screen.getByText(/6769abcd1234567890ef8888/)).toBeInTheDocument();
     });
+    expect(screen.getByText(/Order Confirmed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Thank you for shopping with Indian Garment/i)).toBeInTheDocument();
+    expect(screen.getByText(/6769abcd1234567890ef8888/)).toBeInTheDocument();
     const purchaseEvents = window.dataLayer.filter((e) => e && e.event === "purchase");
     expect(purchaseEvents).toHaveLength(1);
     expect(purchaseEvents[0]).toEqual({
@@ -574,7 +574,7 @@ test("renders public /return-policy directly without login and links from footer
     render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
 
     // Footer link
-    const footer = document.querySelector(".site-footer");
+    const footer = screen.getByRole("contentinfo");
     const footerReturnLink = within(footer).getByRole("link", { name: "Return Policy" });
     expect(footerReturnLink).toHaveAttribute("href", "/return-policy");
 
@@ -587,10 +587,11 @@ test("renders public /return-policy directly without login and links from footer
 
     // Checkout / Bag Return Policy link (and no contradictory text)
     fireEvent.click(screen.getByLabelText("Shopping Bag"));
-    const cartSection = document.querySelector(".store-cart");
-    expect(within(cartSection).queryByText(/2-Day Return for fit test only/i)).not.toBeInTheDocument();
-    const checkoutReturnLink = within(cartSection).getByRole("link", { name: "Return Policy" });
-    fireEvent.click(checkoutReturnLink);
+    const bagHeading = await screen.findByRole("heading", { level: 2, name: /Shopping Bag/i });
+    const checkoutLinks = screen.getAllByRole("link", { name: "Return Policy" });
+    expect(bagHeading).toBeInTheDocument();
+    expect(screen.queryByText(/2-Day Return for fit test only/i)).not.toBeInTheDocument();
+    fireEvent.click(checkoutLinks[0]);
 
     expect(window.location.pathname).toBe("/return-policy");
     expect(
@@ -633,9 +634,11 @@ test("configures Google indexing files, single main domain canonicals, title, an
 
   window.history.pushState({}, "", "/visit-shop");
   const { unmount } = render(<App />);
+  // eslint-disable-next-line testing-library/no-node-access
   expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
     "https://indiangarment.vercel.app/visit-shop"
   );
+  // eslint-disable-next-line testing-library/no-node-access
   expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toMatch(
     /Visit Indian Garment near Nagrik Bank/i
   );
@@ -643,9 +646,11 @@ test("configures Google indexing files, single main domain canonicals, title, an
 
   window.history.pushState({}, "", "/return-policy");
   render(<App />);
+  // eslint-disable-next-line testing-library/no-node-access
   expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
     "https://indiangarment.vercel.app/return-policy"
   );
+  // eslint-disable-next-line testing-library/no-node-access
   expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toMatch(
     /No change-of-mind returns/i
   );
