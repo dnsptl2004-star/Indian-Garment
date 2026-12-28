@@ -299,6 +299,23 @@ async function runBuildSeo({
   });
   fs.writeFileSync(path.join(buildDir, "return-policy.html"), returnPolicyHtml, "utf8");
 
+  // 4b. Write static shells for /order-success and /settings
+  const orderSuccessHtml = buildSeoHtml(baseHtml, {
+    title: "Order Confirmed | Indian Garment Vadnagar",
+    description: "Order confirmation from Indian Garment, Vadnagar 384355.",
+    canonicalUrl: `${BASE_URL}/order-success`,
+    initialBodyHtml: `<main><nav><a href="/">Home</a> | <a href="/return-policy">Return Policy</a></nav><h1>Order Confirmation</h1><p>Confirmed orders are displayed after checkout completion.</p></main>`,
+  });
+  fs.writeFileSync(path.join(buildDir, "order-success.html"), orderSuccessHtml, "utf8");
+
+  const settingsHtml = buildSeoHtml(baseHtml, {
+    title: "Settings | Indian Garment Vadnagar",
+    description: "Account, size preferences, and Vadnagar 384355 delivery check for Indian Garment.",
+    canonicalUrl: `${BASE_URL}/settings`,
+    initialBodyHtml: `<main><nav><a href="/">Home</a> | <a href="/visit-shop">Visit Shop</a></nav><h1>Settings</h1><p>Manage garment preferences and Vadnagar (384355) delivery options.</p></main>`,
+  });
+  fs.writeFileSync(path.join(buildDir, "settings.html"), settingsHtml, "utf8");
+
   // 5. Write per-product HTML at build/product/<id>.html (cleanUrls: true serves /product/<id> directly)
   const productOutDir = path.join(buildDir, "product");
   fs.mkdirSync(productOutDir, { recursive: true });
