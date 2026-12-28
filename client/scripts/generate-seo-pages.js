@@ -114,11 +114,35 @@ ${rows}
 `;
 }
 
+function prioritizeMainCss(html) {
+  const cssLinkRegex = /<link\b[^>]*href=(["'])(\/static\/css\/[^"']+\.css)\1[^>]*>/gi;
+  const matchedTags = [];
+  const stripped = html.replace(cssLinkRegex, (tag, _quote, href) => {
+    matchedTags.push({ tag, href });
+    return "";
+  });
+  if (!matchedTags.length) return html;
+
+  const earlyBlock = matchedTags
+    .map(({ tag, href }) => `<link rel="preload" as="style" href="${escapeHtml(href)}"/>${tag}`)
+    .join("");
+  if (/<meta\b[^>]*\bname=(["'])google-site-verification\1[^>]*>/i.test(stripped)) {
+    return stripped.replace(
+      /(<meta\b[^>]*\bname=(["'])google-site-verification\2[^>]*>)/i,
+      `$1${earlyBlock}`
+    );
+  }
+  if (/<\/title>/i.test(stripped)) {
+    return stripped.replace(/<\/title>/i, `</title>${earlyBlock}`);
+  }
+  return stripped.replace(/<\/head>/i, `${earlyBlock}</head>`);
+}
+
 function buildSeoHtml(
   baseHtml,
   { title, description, canonicalUrl, ogImage, extraHeadHtml = "", initialBodyHtml = "" }
 ) {
-  let html = String(baseHtml || "");
+  let html = prioritizeMainCss(String(baseHtml || ""));
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
   const safeCanonical = escapeHtml(canonicalUrl);

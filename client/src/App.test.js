@@ -587,9 +587,9 @@ test("renders public /return-policy directly without login and links from footer
 
     // Checkout / Bag Return Policy link (and no contradictory text)
     fireEvent.click(screen.getByLabelText("Shopping Bag"));
-    const bagHeading = await screen.findByRole("heading", { level: 2, name: /Shopping Bag/i });
+    const summaryHeading = await screen.findByRole("heading", { level: 4, name: "Order Summary" });
     const checkoutLinks = screen.getAllByRole("link", { name: "Return Policy" });
-    expect(bagHeading).toBeInTheDocument();
+    expect(summaryHeading).toBeInTheDocument();
     expect(screen.queryByText(/2-Day Return for fit test only/i)).not.toBeInTheDocument();
     fireEvent.click(checkoutLinks[0]);
 
