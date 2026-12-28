@@ -114,35 +114,57 @@ ${rows}
 `;
 }
 
-function prioritizeMainCss(html) {
+function prioritizeMainCss(html, buildDir = null) {
   const cssLinkRegex = /<link\b[^>]*href=(["'])(\/static\/css\/[^"']+\.css)\1[^>]*>/gi;
   const matchedTags = [];
-  const stripped = html.replace(cssLinkRegex, (tag, _quote, href) => {
+  const stripped = String(html || "").replace(cssLinkRegex, (tag, _quote, href) => {
     matchedTags.push({ tag, href });
     return "";
   });
-  if (!matchedTags.length) return html;
+  if (!matchedTags.length) return String(html || "");
 
-  const earlyBlock = matchedTags
-    .map(({ tag, href }) => `<link rel="preload" as="style" href="${escapeHtml(href)}"/>${tag}`)
-    .join("");
+  const seenHref = new Set();
+  const blocks = [];
+  for (const { tag, href } of matchedTags) {
+    if (seenHref.has(href)) continue;
+    seenHref.add(href);
+
+    if (buildDir) {
+      const cssFilePath = path.join(buildDir, href.replace(/^\/+/, ""));
+      if (fs.existsSync(cssFilePath)) {
+        const cssText = fs.readFileSync(cssFilePath, "utf8").replace(/<\/style/gi, "<\\/style");
+        if (cssText.trim()) {
+          blocks.push(`<style data-inline-main="${escapeHtml(href)}">${cssText}</style>`);
+          continue;
+        }
+      }
+    }
+
+    if (!/\brel=(["'])preload\1/i.test(tag)) {
+      blocks.push(`<link rel="preload" as="style" href="${escapeHtml(href)}"/>${tag}`);
+    } else {
+      blocks.push(tag);
+    }
+  }
+
+  const earlyBlock = blocks.join("");
   if (/<meta\b[^>]*\bname=(["'])google-site-verification\1[^>]*>/i.test(stripped)) {
     return stripped.replace(
       /(<meta\b[^>]*\bname=(["'])google-site-verification\2[^>]*>)/i,
-      `$1${earlyBlock}`
+      (_m, verificationTag) => `${verificationTag}${earlyBlock}`
     );
   }
   if (/<\/title>/i.test(stripped)) {
-    return stripped.replace(/<\/title>/i, `</title>${earlyBlock}`);
+    return stripped.replace(/<\/title>/i, () => `</title>${earlyBlock}`);
   }
-  return stripped.replace(/<\/head>/i, `${earlyBlock}</head>`);
+  return stripped.replace(/<\/head>/i, () => `${earlyBlock}</head>`);
 }
 
 function buildSeoHtml(
   baseHtml,
-  { title, description, canonicalUrl, ogImage, extraHeadHtml = "", initialBodyHtml = "" }
+  { title, description, canonicalUrl, ogImage, extraHeadHtml = "", initialBodyHtml = "", buildDir = null }
 ) {
-  let html = prioritizeMainCss(String(baseHtml || ""));
+  let html = prioritizeMainCss(String(baseHtml || ""), buildDir);
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
   const safeCanonical = escapeHtml(canonicalUrl);
@@ -285,7 +307,8 @@ async function runBuildSeo({
     throw new Error(`Missing build/index.html at ${indexHtmlPath}`);
   }
 
-  const baseHtml = fs.readFileSync(indexHtmlPath, "utf8");
+  const rawBaseHtml = fs.readFileSync(indexHtmlPath, "utf8");
+  const baseHtml = prioritizeMainCss(rawBaseHtml, buildDir);
   const products = await fetchCatalogSnapshot(seedPath);
 
   // 1. Write sitemap.xml with all public pages and /product/<id> URLs

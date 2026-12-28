@@ -693,6 +693,26 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
     `<link rel="canonical" href="https://indiangarment.vercel.app/product/${sample._id}" />`
   );
   expect(productHtml).toContain(`<h1>${sample.name}</h1>`);
+
+  const tmpBuildDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ig-seo-css-"));
+  try {
+    fs.mkdirSync(path.join(tmpBuildDir, "static", "css"), { recursive: true });
+    fs.writeFileSync(path.join(tmpBuildDir, "static", "css", "main.abc123.css"), "body{color:#800020}", "utf8");
+    const htmlWithCssLink = baseHtml.replace(
+      "</head>",
+      '<link href="/static/css/main.abc123.css" rel="stylesheet"></head>'
+    );
+    const inlinedHtml = buildSeoHtml(htmlWithCssLink, {
+      title: "Test | Indian Garment",
+      description: "Desc",
+      canonicalUrl: "https://indiangarment.vercel.app/",
+      buildDir: tmpBuildDir,
+    });
+    expect(inlinedHtml).toContain('<style data-inline-main="/static/css/main.abc123.css">body{color:#800020}</style>');
+    expect(inlinedHtml).not.toContain('href="/static/css/main.abc123.css"');
+  } finally {
+    fs.rmSync(tmpBuildDir, { recursive: true, force: true });
+  }
 });
 
 test("renders /order-success directly without 404 or counting purchase when no real order exists", () => {
