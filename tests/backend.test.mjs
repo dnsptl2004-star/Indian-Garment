@@ -528,13 +528,24 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
     img: "data:image/webp;base64,AAA",
     images: ["data:image/webp;base64,AAA", "data:image/webp;base64,BBB"],
   };
-  const incompleteProduct = {
+  const kurtaWithoutExplicitDesc = {
     _id: "6b11087c24dfa06c4b21ee04",
     name: "Kurta & Pajama",
+    category: "Kurta",
+    fabric: "Silk",
+    size: ["L", "XL"],
     brand: "Indian Garment",
-    price: 1499,
+    price: 1799,
     description: "",
     img: "data:image/webp;base64,CCC",
+  };
+  const missingBrandProduct = {
+    _id: "6b11087c24dfa06c4b21ee99",
+    name: "Unnamed Shirt",
+    brand: "",
+    price: 999,
+    description: "Valid shirt",
+    img: "https://via.placeholder.com/400x500",
   };
 
   const built = buildMerchantProductPayload(
@@ -554,12 +565,23 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
     "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image/1",
   ]);
 
-  const builtIncomplete = buildMerchantProductPayload(
-    incompleteProduct,
+  const builtFallbackDesc = buildMerchantProductPayload(
+    kurtaWithoutExplicitDesc,
     "https://client-ruddy-rho.vercel.app",
     "https://indian-garment-5dyf.onrender.com"
   );
-  assert.deepEqual(builtIncomplete.missingFields, ["description"]);
+  assert.equal(builtFallbackDesc.missingFields.length, 0);
+  assert.equal(
+    builtFallbackDesc.body.productAttributes.description,
+    "Kurta & Pajama by Indian Garment. Fabric: Silk. Category: Kurta. Available sizes: L, XL"
+  );
+
+  const builtIncomplete = buildMerchantProductPayload(
+    missingBrandProduct,
+    "https://client-ruddy-rho.vercel.app",
+    "https://indian-garment-5dyf.onrender.com"
+  );
+  assert.deepEqual(builtIncomplete.missingFields, ["brand", "img (valid non-placeholder image)"]);
 
   const cfg = {
     merchantId: "5946049033",
@@ -594,7 +616,7 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
       )
     );
 
-    const skippedRes = await syncProductToMerchant(incompleteProduct, {
+    const skippedRes = await syncProductToMerchant(missingBrandProduct, {
       config: cfg,
       accessToken: "mock-token",
     });
@@ -618,15 +640,15 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
       {
         find: () => ({
           sort: () => ({
-            lean: async () => [readyProduct, incompleteProduct],
+            lean: async () => [readyProduct, kurtaWithoutExplicitDesc, missingBrandProduct],
           }),
         }),
       },
       { config: cfg, accessToken: "mock-token" }
     );
     assert.equal(batchRes.status, "ok");
-    assert.equal(batchRes.total, 2);
-    assert.equal(batchRes.synced, 1);
+    assert.equal(batchRes.total, 3);
+    assert.equal(batchRes.synced, 2);
     assert.equal(batchRes.skipped, 1);
     assert.equal(batchRes.failed, 0);
   } finally {

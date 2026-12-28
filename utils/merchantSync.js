@@ -161,10 +161,35 @@ export function toAmountMicros(inrValue) {
   return String(Math.round(num * 1_000_000));
 }
 
+export function buildFactualProductDescription(product) {
+  const explicit = String(product?.description || "").trim();
+  if (explicit) return explicit;
+
+  const parts = [];
+  const name = String(product?.name || "").trim();
+  const brand = String(product?.brand || "").trim();
+  const fabric = String(product?.fabric || "").trim();
+  const category = String(product?.category || "").trim();
+  const rawSizes = Array.isArray(product?.size)
+    ? product.size
+    : typeof product?.size === "string"
+      ? product.size.split(",")
+      : [];
+  const sizes = rawSizes.map((s) => String(s).trim()).filter(Boolean);
+
+  if (name) {
+    parts.push(brand ? `${name} by ${brand}` : name);
+  }
+  if (fabric) parts.push(`Fabric: ${fabric}`);
+  if (category) parts.push(`Category: ${category}`);
+  if (sizes.length > 0) parts.push(`Available sizes: ${sizes.join(", ")}`);
+  return parts.join(". ").trim();
+}
+
 export function buildMerchantProductPayload(product, storeBaseUrl, backendBaseUrl) {
   const id = String(product?._id || product?.id || "");
   const title = String(product?.name || "").trim();
-  const description = String(product?.description || "").trim();
+  const description = buildFactualProductDescription(product);
   const brand = String(product?.brand || "").trim();
   const sku = String(product?.sku || "").trim();
   const offerId = sku || id;
