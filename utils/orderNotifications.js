@@ -145,7 +145,7 @@ export function buildOrderNotificationContent(order = {}, config = {}) {
     `Delivery Address: ${addressText}`,
     mapUrl ? `Delivery Pin: ${mapUrl}` : "",
     ``,
-    `Return Policy: 2-Day Return for fit test only (tags intact).`,
+    `Return Policy: No change-of-mind returns. 2-day size/fit exchange (unused, unwashed, unaltered with tags & bill) or contact within 2 days for damaged/defective/wrong item.`,
     `Support / WhatsApp: +${adminDigits}`,
   ]
     .filter((line) => line !== "")
@@ -176,7 +176,7 @@ export function buildOrderNotificationContent(order = {}, config = {}) {
     `${discountLineText}*Total Payable (COD):* ${formatInr(totalAmount)}`,
     `*Delivery:* ${addressText}`,
     mapUrl ? `*Location:* ${mapUrl}` : "",
-    `2-Day Return for fit test only (tags intact).`,
+    `Policy: No change-of-mind returns. 2-day size/fit exchange (tags & bill intact).`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -236,7 +236,7 @@ export function buildOrderNotificationContent(order = {}, config = {}) {
     `Order Confirmed (#${orderRef})`,
     `<p style="margin:0 0 10px;">Namaste <strong>${escapeHtml(customerName)}</strong>,</p>
      <p style="margin:0;">Thank you for shopping with ${escapeHtml(storeName)}. Your order <strong>#${escapeHtml(orderRef)}</strong> has been confirmed.</p>`,
-    `<p style="margin:14px 0 0;font-size:13px;color:#57534e;">Return Policy: 2-Day Return for fit test only (tags intact).</p>
+    `<p style="margin:14px 0 0;font-size:13px;color:#57534e;">Return Policy: No change-of-mind returns. 2-day size/fit exchange (unused, unwashed, unaltered with tags &amp; bill) or contact within 2 days for damaged/defective/wrong items.</p>
      <p style="margin:6px 0 0;font-size:13px;color:#57534e;">Need help? WhatsApp or Call +${escapeHtml(adminDigits)}.</p>`
   );
 

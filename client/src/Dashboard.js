@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import "./Dashboard.css";
 import VisitShopPage from "./VisitShopPage";
+import ReturnPolicyPage from "./ReturnPolicyPage";
 import ShootingShirtingSection from "./ShootingShirtingSection";
 import { FABRIC_LANGUAGE_STORAGE_KEY } from "./shootingShirtingContent";
 import {
@@ -161,8 +162,10 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   });
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window === "undefined") return "products";
-    if (window.location.pathname === "/visit-shop") return "visit-shop";
-    if (window.location.pathname === "/settings") return "settings";
+    const path = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (path === "/visit-shop") return "visit-shop";
+    if (path === "/return-policy") return "return-policy";
+    if (path === "/settings") return "settings";
     return "products";
   });
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -221,9 +224,11 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         const targetPath =
           nextTab === "visit-shop"
             ? "/visit-shop"
-            : nextTab === "settings"
-              ? "/settings"
-              : "/";
+            : nextTab === "return-policy"
+              ? "/return-policy"
+              : nextTab === "settings"
+                ? "/settings"
+                : "/";
         if (window.location.pathname !== targetPath) {
           window.history.pushState({ tab: nextTab }, "", targetPath);
         }
@@ -235,7 +240,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             el.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         }, 40);
-      } else if ((nextTab === "visit-shop" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
+      } else if ((nextTab === "visit-shop" || nextTab === "return-policy" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
@@ -330,12 +335,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         }
         pendingSharedProductIdRef.current = sharedId;
       }
+      const cleanPath = window.location.pathname.replace(/\/+$/, "") || "/";
       const next =
-        window.location.pathname === "/visit-shop"
+        cleanPath === "/visit-shop"
           ? "visit-shop"
-          : window.location.pathname === "/settings"
-            ? "settings"
-            : "products";
+          : cleanPath === "/return-policy"
+            ? "return-policy"
+            : cleanPath === "/settings"
+              ? "settings"
+              : "products";
       setActiveTab(next);
       setSelectedProduct(null);
       setShowShopInfoModal(false);
@@ -1224,8 +1232,20 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     <span className="spec-val">{selectedProduct.fabric || "Pure Cotton Handloom"}</span>
                   </div>
                   <div className="spec-row">
-                    <span className="spec-label">Return Policy</span>
-                    <span className="spec-val">2-Day Return for fit test only (tags intact)</span>
+                    <span className="spec-label">Return &amp; Exchange</span>
+                    <span className="spec-val">
+                      2-day size/fit exchange (tags &amp; bill intact); no change-of-mind returns •{" "}
+                      <a
+                        href="/return-policy"
+                        className="policy-inline-link"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateToTab("return-policy");
+                        }}
+                      >
+                        Return Policy
+                      </a>
+                    </span>
                   </div>
                 </div>
 
@@ -1312,7 +1332,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     </div>
                   )}
                   <p className="return-policy-note">
-                    {DELIVERY_AVAILABILITY_NOTE} • 2-Day Return for fit test only (tags intact).
+                    {DELIVERY_AVAILABILITY_NOTE} • 2-day size/fit exchange only (unused, tags &amp; bill).{" "}
+                    <a
+                      href="/return-policy"
+                      className="policy-inline-link"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigateToTab("return-policy");
+                      }}
+                    >
+                      Return Policy
+                    </a>
                   </p>
                 </div>
 
@@ -1375,6 +1405,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             initialProduct={visitPrefillProduct}
             initialCategory={visitPrefillCategory}
             onBackToCatalog={() => navigateToTab("products", { scrollToCatalog: true })}
+            isNativeApp={isNativeApp}
+          />
+        );
+
+      case "return-policy":
+        return (
+          <ReturnPolicyPage
+            onBackToStore={() => navigateToTab("products")}
+            onVisitShop={() => openVisitShop()}
             isNativeApp={isNativeApp}
           />
         );
@@ -1616,7 +1655,19 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                         </a>
                       </div>
                     )}
-                    <div><b>Return Policy:</b> 2-Day Return for fit test only (tags intact)</div>
+                    <div>
+                      <b>Policy:</b> No change-of-mind returns. 2-day size/fit exchange (unused, tags &amp; bill) or replacement/refund for damaged/wrong items.{" "}
+                      <a
+                        href="/return-policy"
+                        className="policy-inline-link"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateToTab("return-policy");
+                        }}
+                      >
+                        Return Policy
+                      </a>
+                    </div>
                     <div className="order-notif-banner">
                       <span>
                         {emailOk || waOk
@@ -1971,7 +2022,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     </div>
                     <span className="secure-badge">🔒 Cash on Delivery Available</span>
                     <p className="return-policy-note" style={{ marginTop: "10px", textAlign: "center" }}>
-                      2-Day Return for fit test only (tags intact)
+                      No change-of-mind returns. 2-day size/fit exchange (unused, tags &amp; bill intact).{" "}
+                      <a
+                        href="/return-policy"
+                        className="policy-inline-link"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateToTab("return-policy");
+                        }}
+                      >
+                        Return Policy
+                      </a>
                     </p>
                   </div>
                 </div>
@@ -2070,7 +2131,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                           </div>
                         )}
                         <div className="return-policy-note">
-                          Return Policy: 2-Day Return for fit test only (tags intact)
+                          Policy: No change-of-mind returns. 2-day size/fit exchange (tags &amp; bill) or damaged/wrong item support.{" "}
+                          <a
+                            href="/return-policy"
+                            className="policy-inline-link"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigateToTab("return-policy");
+                            }}
+                          >
+                            Return Policy
+                          </a>
                         </div>
                       </div>
 
@@ -2202,7 +2273,19 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               <div className="settings-card">
                 <h3>Delivery Area &amp; Return Policy</h3>
                 <p className="settings-policy-note">{DELIVERY_AVAILABILITY_NOTE}</p>
-                <p className="settings-policy-sub">2-Day Return for fit test only (tags intact).</p>
+                <p className="settings-policy-sub">
+                  No change-of-mind returns. 2-day exchange for size/fit (unused, unwashed, unaltered with tags &amp; bill).{" "}
+                  <a
+                    href="/return-policy"
+                    className="policy-inline-link"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateToTab("return-policy");
+                    }}
+                  >
+                    Return Policy
+                  </a>
+                </p>
                 <div className="pincode-input-group" style={{ marginTop: "10px" }}>
                   <input
                     type="text"
@@ -2485,7 +2568,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               <div className="shop-info-block">
                 <span className="spec-label">Delivery &amp; Return Policy</span>
                 <p>{DELIVERY_AVAILABILITY_NOTE}</p>
-                <p>2-Day Return for fit test only (tags intact)</p>
+                <p>No change-of-mind returns. 2-day size/fit exchange (tags &amp; bill intact) or damaged/wrong item replacement.</p>
+                <a
+                  href="/return-policy"
+                  className="policy-inline-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToTab("return-policy");
+                  }}
+                >
+                  View Return Policy
+                </a>
               </div>
             </div>
 
@@ -2550,6 +2643,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 }}
               >
                 Buy Online
+              </a>
+              <a
+                href="/return-policy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToTab("return-policy");
+                }}
+              >
+                Return Policy
               </a>
               <button type="button" onClick={() => navigateToTab("cart")}>
                 Shopping Bag ({cartCount})

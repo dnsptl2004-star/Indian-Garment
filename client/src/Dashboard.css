@@ -3475,6 +3475,70 @@
   font-weight: 600;
 }
 
+/* Return and Exchange Policy Page */
+.return-policy-page {
+  max-width: 860px;
+}
+
+.return-policy-page .visit-heading-block h1 {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  margin: 0 0 6px;
+  color: #171717;
+}
+
+.return-policy-card {
+  padding: 28px;
+}
+
+.return-policy-points {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.return-policy-item {
+  margin: 0;
+  padding: 14px 16px;
+  background: #faf9f6;
+  border: 1px solid #ece9e4;
+  border-left: 3px solid #800020;
+  border-radius: 6px;
+  color: #1c1917;
+  font-size: 0.96rem;
+  line-height: 1.6;
+}
+
+.policy-phone-link,
+.policy-inline-link {
+  color: #800020;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.policy-phone-link:hover,
+.policy-inline-link:hover {
+  color: #600018;
+}
+
+.return-policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #e7e5e4;
+}
+
+.return-policy-actions a,
+.return-policy-actions button {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Store Footer */
 .site-footer {
   background: #171717;
@@ -4437,5 +4501,27 @@
     width: 100%;
     min-height: 44px;
     font-size: 0.86rem;
+  }
+
+  .return-policy-card {
+    padding: 18px 14px;
+  }
+
+  .return-policy-item {
+    padding: 12px;
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+
+  .return-policy-actions {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .return-policy-actions a,
+  .return-policy-actions button {
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
   }
 }

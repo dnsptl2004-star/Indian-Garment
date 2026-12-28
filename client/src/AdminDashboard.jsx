@@ -1741,7 +1741,7 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                   <div>
                     <strong>{SHOP_NAME} — Ramanlal Somachandas Patel</strong>
                     <p>{DELIVERY_AVAILABILITY_NOTE}</p>
-                    <p>2-Day Return for fit test only (tags intact)</p>
+                    <p>No change-of-mind returns; 2-day size/fit exchange (tags &amp; bill)</p>
                   </div>
                 </div>
                 {isShopFieldConfigured(SHOP_ADDRESS) && (
@@ -1839,7 +1839,7 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                 )}
                 {isShopFieldConfigured(SHOP_HOURS) && <p><strong>Hours:</strong> {SHOP_HOURS}</p>}
                 <p><strong>Delivery Area:</strong> {DELIVERY_AVAILABILITY_NOTE}</p>
-                <p><strong>Return Policy:</strong> 2-Day Return for fit test only (tags intact)</p>
+                <p><strong>Return Policy:</strong> No change-of-mind returns. 2-day exchange for size/fit (unused, unwashed, unaltered with tags &amp; bill) or damaged/wrong item replacement.</p>
                 {getShopDirectionsUrl() && (
                   <a
                     href={getShopDirectionsUrl()}

@@ -473,3 +473,92 @@ test("supports multiple photos per garment on cards and interactive modal galler
     getSpy.mockRestore();
   }
 });
+
+test("renders public /return-policy directly without login and links from footer, product modal, and checkout", async () => {
+  localStorage.removeItem("user");
+  localStorage.removeItem("token");
+  window.history.pushState({}, "", "/return-policy");
+
+  const { unmount } = render(<App />);
+
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Return and Exchange Policy" })
+  ).toBeInTheDocument();
+  expect(screen.getByText("We do not accept returns for change of mind.")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /Exchange for size or fit is available within 2 days of delivery\. The item must be unused, unwashed and unaltered, with its tags and bill\./i
+    )
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /If you receive a damaged, defective or wrong item, contact us within 2 days of delivery\. We will replace it, or refund you if a replacement is not available\./i
+    )
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Delivery is available only in Vadnagar, pincode 384355.")
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/or visit our shop near Nagrik Bank, Mator Bajaar, Vadnagar 384355\./i)
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "+918866398458" })).toHaveAttribute(
+    "href",
+    "tel:+918866398458"
+  );
+
+  unmount();
+
+  const sampleProduct = {
+    _id: "6769abcd1234567890ef7777",
+    name: "Vadnagar Cotton Kurta",
+    category: "Kurta",
+    price: 1299,
+    fabric: "Cotton",
+    size: ["M", "L"],
+    img: "https://example.com/cotton-kurta.jpg",
+    inStock: true,
+  };
+  const getSpy = jest.spyOn(authApi, "get").mockImplementation((url) => {
+    if (String(url).includes("/products")) {
+      return Promise.resolve({ data: [sampleProduct] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+
+  localStorage.setItem(
+    "ig_cart_v1",
+    JSON.stringify([{ ...sampleProduct, size: "M", availableSizes: ["M", "L"], quantity: 1 }])
+  );
+  window.history.pushState({}, "", "/");
+
+  try {
+    render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+
+    // Footer link
+    const footer = document.querySelector(".site-footer");
+    const footerReturnLink = within(footer).getByRole("link", { name: "Return Policy" });
+    expect(footerReturnLink).toHaveAttribute("href", "/return-policy");
+
+    // Product detail modal Return Policy link (and no contradictory text)
+    fireEvent.click(await screen.findByText("Vadnagar Cotton Kurta"));
+    const dialog = await screen.findByRole("dialog", { name: "Vadnagar Cotton Kurta" });
+    expect(within(dialog).queryByText(/2-Day Return for fit test only/i)).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("link", { name: "Return Policy" }).length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(within(dialog).getByLabelText("Close"));
+
+    // Checkout / Bag Return Policy link (and no contradictory text)
+    fireEvent.click(screen.getByLabelText("Shopping Bag"));
+    const cartSection = document.querySelector(".store-cart");
+    expect(within(cartSection).queryByText(/2-Day Return for fit test only/i)).not.toBeInTheDocument();
+    const checkoutReturnLink = within(cartSection).getByRole("link", { name: "Return Policy" });
+    fireEvent.click(checkoutReturnLink);
+
+    expect(window.location.pathname).toBe("/return-policy");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Return and Exchange Policy" })
+    ).toBeInTheDocument();
+  } finally {
+    localStorage.removeItem("ig_cart_v1");
+    getSpy.mockRestore();
+  }
+});
