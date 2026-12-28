@@ -125,27 +125,27 @@ function buildSeoHtml(
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
   html = html.replace(
-    /<meta\s+name=["']description["']\s+content=["'][^"']*["']\s*\/?>/i,
+    /<meta\b[^>]*\bname=(["'])description\1[^>]*>/i,
     `<meta name="description" content="${safeDesc}" />`
   );
   html = html.replace(
-    /<link\s+rel=["']canonical["']\s+href=["'][^"']*["']\s*\/?>/i,
+    /<link\b[^>]*\brel=(["'])canonical\1[^>]*>/i,
     `<link rel="canonical" href="${safeCanonical}" />`
   );
   html = html.replace(
-    /<meta\s+property=["']og:url["']\s+content=["'][^"']*["']\s*\/?>/i,
+    /<meta\b[^>]*\bproperty=(["'])og:url\1[^>]*>/i,
     `<meta property="og:url" content="${safeCanonical}" />`
   );
   html = html.replace(
-    /<meta\s+property=["']og:title["']\s+content=["'][^"']*["']\s*\/?>/i,
+    /<meta\b[^>]*\bproperty=(["'])og:title\1[^>]*>/i,
     `<meta property="og:title" content="${safeTitle}" />`
   );
   html = html.replace(
-    /<meta\s+property=["']og:description["']\s+content=["'][^"']*["']\s*\/?>/i,
+    /<meta\b[^>]*\bproperty=(["'])og:description\1[^>]*>/i,
     `<meta property="og:description" content="${safeDesc}" />`
   );
   html = html.replace(
-    /<meta\s+property=["']og:image["']\s+content=["'][^"']*["']\s*\/?>/i,
+    /<meta\b[^>]*\bproperty=(["'])og:image\1[^>]*>/i,
     `<meta property="og:image" content="${safeImage}" />`
   );
 

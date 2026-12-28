@@ -681,7 +681,8 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
     canonicalUrl: `https://indiangarment.vercel.app/product/${sample._id}`,
     initialBodyHtml: `<main><h1>${sample.name}</h1><p>₹${sample.price}</p></main>`,
   });
-  expect(productHtml).toContain(`<title>${sample.name} | Indian Garment Vadnagar</title>`);
+  expect(productHtml).toContain("<title>Shirt &amp; Pant cloth material | Indian Garment Vadnagar</title>");
+  expect(productHtml).toContain('<meta property="og:title" content="Shirt &amp; Pant cloth material | Indian Garment Vadnagar" />');
   expect(productHtml).toContain(
     `<link rel="canonical" href="https://indiangarment.vercel.app/product/${sample._id}" />`
   );
