@@ -21,6 +21,12 @@ import {
   isDeliveryPincodeAllowed,
   validateOrderDeliveryPincode,
 } from "../utils/deliveryValidation.js";
+import {
+  buildMerchantProductPayload,
+  deleteProductFromMerchant,
+  syncAllProductsToMerchant,
+  syncProductToMerchant,
+} from "../utils/merchantSync.js";
 
 const PORT = 5071;
 process.env.PORT = String(PORT);
@@ -507,6 +513,124 @@ test("restricts online orders to Vadnagar 384355, disables promo coupons, and bl
     assert.equal(okJson.totalAmount, 1499);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs daily batch safely", async () => {
+  const readyProduct = {
+    _id: "6b2e7520399935b84f30aa21",
+    name: "Shirt & Pant cloth material",
+    description: "Premium unstitched cotton fabric combo",
+    brand: "Indian Garment",
+    price: 1049,
+    discountPrice: 1399,
+    inStock: true,
+    img: "data:image/webp;base64,AAA",
+    images: ["data:image/webp;base64,AAA", "data:image/webp;base64,BBB"],
+  };
+  const incompleteProduct = {
+    _id: "6b11087c24dfa06c4b21ee04",
+    name: "Kurta & Pajama",
+    brand: "Indian Garment",
+    price: 1499,
+    description: "",
+    img: "data:image/webp;base64,CCC",
+  };
+
+  const built = buildMerchantProductPayload(
+    readyProduct,
+    "https://client-ruddy-rho.vercel.app",
+    "https://indian-garment-5dyf.onrender.com"
+  );
+  assert.equal(built.missingFields.length, 0);
+  assert.equal(built.body.productAttributes.price.amountMicros, "1399000000");
+  assert.equal(built.body.productAttributes.salePrice.amountMicros, "1049000000");
+  assert.equal(built.body.productAttributes.availability, "IN_STOCK");
+  assert.equal(
+    built.body.productAttributes.imageLink,
+    "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image"
+  );
+  assert.deepEqual(built.body.productAttributes.additionalImageLinks, [
+    "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image/1",
+  ]);
+
+  const builtIncomplete = buildMerchantProductPayload(
+    incompleteProduct,
+    "https://client-ruddy-rho.vercel.app",
+    "https://indian-garment-5dyf.onrender.com"
+  );
+  assert.deepEqual(builtIncomplete.missingFields, ["description"]);
+
+  const cfg = {
+    merchantId: "5946049033",
+    dataSourceId: "10808277384",
+    serviceAccountJson: JSON.stringify({
+      client_email: "mock@example.iam.gserviceaccount.com",
+      private_key: "mock-key",
+    }),
+    serviceAccountKeyPath: "",
+    storeBaseUrl: "https://client-ruddy-rho.vercel.app",
+    backendBaseUrl: "https://indian-garment-5dyf.onrender.com",
+  };
+
+  const calls = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || "GET", body: init.body || null });
+    return { ok: true, status: 200, text: async () => "{}" };
+  };
+
+  try {
+    const syncRes = await syncProductToMerchant(readyProduct, {
+      config: cfg,
+      accessToken: "mock-token",
+    });
+    assert.equal(syncRes.status, "synced");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "POST");
+    assert.ok(
+      calls[0].url.includes(
+        "/products/v1/accounts/5946049033/productInputs:insert?dataSource=accounts%2F5946049033%2FdataSources%2F10808277384"
+      )
+    );
+
+    const skippedRes = await syncProductToMerchant(incompleteProduct, {
+      config: cfg,
+      accessToken: "mock-token",
+    });
+    assert.equal(skippedRes.status, "skipped");
+    assert.equal(calls.length, 1);
+
+    const delRes = await deleteProductFromMerchant(readyProduct, {
+      config: cfg,
+      accessToken: "mock-token",
+    });
+    assert.equal(delRes.status, "deleted");
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].method, "DELETE");
+    assert.ok(
+      calls[1].url.includes(
+        "/products/v1/accounts/5946049033/productInputs/en~IN~6b2e7520399935b84f30aa21?dataSource=accounts%2F5946049033%2FdataSources%2F10808277384"
+      )
+    );
+
+    const batchRes = await syncAllProductsToMerchant(
+      {
+        find: () => ({
+          sort: () => ({
+            lean: async () => [readyProduct, incompleteProduct],
+          }),
+        }),
+      },
+      { config: cfg, accessToken: "mock-token" }
+    );
+    assert.equal(batchRes.status, "ok");
+    assert.equal(batchRes.total, 2);
+    assert.equal(batchRes.synced, 1);
+    assert.equal(batchRes.skipped, 1);
+    assert.equal(batchRes.failed, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
   }
 });
 

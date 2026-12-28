@@ -24,6 +24,12 @@ import Order from "./models/Order.js";
 import VisitRequest from "./models/VisitRequest.js";
 import { validateVisitRequestPayload } from "./utils/visitValidation.js";
 import {
+  deleteProductFromMerchant,
+  isMerchantSyncConfigured,
+  syncAllProductsToMerchant,
+  syncProductToMerchant,
+} from "./utils/merchantSync.js";
+import {
   DELIVERY_PINCODES,
   DELIVERY_RESTRICTION_MESSAGE,
   validateOrderDeliveryPincode,
@@ -889,6 +895,38 @@ const sanitizeProductImagesPayload = (rawImg, rawImages, existingSources = [], p
   };
 };
 
+const triggerMerchantProductSync = (product, action = "update") => {
+  if (!product || !isMerchantSyncConfigured()) return;
+  const target = typeof product.toObject === "function" ? product.toObject() : product;
+  setImmediate(() => {
+    syncProductToMerchant(target)
+      .then((result) => {
+        if (result.status !== "skipped") {
+          console.log(`🛒 Merchant auto-sync (${action}):`, JSON.stringify(result));
+        }
+      })
+      .catch((err) => {
+        console.error(`🛒 Merchant auto-sync (${action}) failed:`, err?.message || err);
+      });
+  });
+};
+
+const triggerMerchantProductDelete = (product) => {
+  if (!product || !isMerchantSyncConfigured()) return;
+  const target = typeof product.toObject === "function" ? product.toObject() : product;
+  setImmediate(() => {
+    deleteProductFromMerchant(target)
+      .then((result) => {
+        if (result.status !== "skipped") {
+          console.log("🛒 Merchant auto-delete:", JSON.stringify(result));
+        }
+      })
+      .catch((err) => {
+        console.error("🛒 Merchant auto-delete failed:", err?.message || err);
+      });
+  });
+};
+
 app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
     const createData = { ...req.body };
@@ -903,7 +941,9 @@ app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
-    res.status(201).json(formatProductForResponse(product.toObject(), getRequestBaseUrl(req)));
+    const responseDoc = formatProductForResponse(product.toObject(), getRequestBaseUrl(req));
+    triggerMerchantProductSync(product, "create");
+    res.status(201).json(responseDoc);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -951,21 +991,37 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
-    res.json(formatProductForResponse(product, getRequestBaseUrl(req)));
+    const responseDoc = formatProductForResponse(product, getRequestBaseUrl(req));
+    triggerMerchantProductSync(product, "update");
+    res.json(responseDoc);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid product ID" });
-    await Product.findByIdAndDelete(req.params.id);
+    const deleted = await Product.findByIdAndDelete(req.params.id).lean();
     rawProductsCache = null;
     clearProductImageCache(req.params.id);
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
+    if (deleted) triggerMerchantProductDelete(deleted);
     res.json({ message: "Product deleted" });
   } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post("/api/admin/merchant-sync", protect, adminOnly, async (req, res) => {
+  try {
+    await ensureDbConnected();
+    const summary = await syncAllProductsToMerchant(Product);
+    if (summary.status === "skipped") {
+      return res.status(400).json(summary);
+    }
+    res.json(summary);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ✅ Addresses
@@ -1427,3 +1483,21 @@ server.headersTimeout = 66000;
 ensureDbConnected().catch((err) => {
   console.error("❌ DB connection failed:", err.message);
 });
+
+const DAILY_SYNC_MS = 24 * 60 * 60 * 1000;
+const isTestProcess =
+  process.env.NODE_ENV === "test" || process.argv.some((a) => a.includes("--test"));
+
+if (!isTestProcess && process.env.DISABLE_MERCHANT_DAILY_SYNC !== "true") {
+  const dailyTimer = setInterval(async () => {
+    if (!isMerchantSyncConfigured()) return;
+    try {
+      await ensureDbConnected();
+      const summary = await syncAllProductsToMerchant(Product);
+      console.log("🛒 Scheduled daily Merchant sync:", JSON.stringify(summary));
+    } catch (err) {
+      console.error("🛒 Scheduled daily Merchant sync failed:", err?.message || err);
+    }
+  }, DAILY_SYNC_MS);
+  if (typeof dailyTimer.unref === "function") dailyTimer.unref();
+}

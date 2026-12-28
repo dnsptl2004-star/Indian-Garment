@@ -3,8 +3,15 @@ server/node_modules/
 client/node_modules/
 npm-debug.log*
 .DS_Store
+.env
+.env.*
+!.env.example
 .env.local
 .env.*.local
+*service-account*.json
+indian-garment-*.json
+*merchant*.json
+client_secret*.json
 *.log
 r.json
 r2.json
