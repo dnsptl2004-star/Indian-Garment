@@ -466,6 +466,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     } catch (err) {
       console.error("fetchProducts error:", err);
       try {
+        if (err?.response?.status === 503) {
+          await new Promise((r) => setTimeout(r, 1500));
+        }
         const { data } = await authApi.get("/products");
         const list = Array.isArray(data) ? data : (data?.products || []);
         const cleanList = filterGarmentCatalog(list);
@@ -475,7 +478,8 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
         } catch {}
       } catch (err2) {
-        setMessage((prev) => prev || "Unable to load products. Please check connection.");
+        const serverErr = err2?.response?.data?.error;
+        setMessage((prev) => prev || (serverErr && serverErr.includes("MONGO_URI") ? serverErr : "Unable to load products. Please check connection."));
       }
     } finally {
       isFetchingProductsRef.current = false;

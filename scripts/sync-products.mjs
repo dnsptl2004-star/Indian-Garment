@@ -228,7 +228,7 @@ async function main() {
   const cfg = resolveMerchantConfig();
   const oauthClientPath = (process.env.GOOGLE_OAUTH_CLIENT_JSON_PATH || "").trim();
   const developerEmail = (process.env.GOOGLE_DEVELOPER_EMAIL || "").trim();
-  const mongoUri = (process.env.MONGO_URI || "").trim();
+  const mongoUri = (process.env.MONGO_URI || process.env.MONGO_URL || "").trim();
 
   if (opts.registerGcpOAuth) {
     if (!cfg.merchantId || !oauthClientPath) {

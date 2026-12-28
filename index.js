@@ -45,6 +45,7 @@ import {
 } from "./utils/orderNotifications.js";
 
 dotenv.config();
+dotenv.config({ path: "/etc/secrets/.env" });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -525,23 +526,31 @@ const calculateCouponDiscount = () => ({ code: "", discount: 0 });
 const PORT = process.env.PORT || 5000;
 
 let dbConnectPromise = null;
+let lastDbError = "";
 const ensureDbConnected = async () => {
   if (mongoose.connection.readyState === 1) return;
+  const mongoUri = String(process.env.MONGO_URI || process.env.MONGO_URL || "").trim();
+  if (!mongoUri) {
+    lastDbError = "MONGO_URI is not configured in environment variables";
+    throw new Error(lastDbError);
+  }
   if (!dbConnectPromise) {
-    dbConnectPromise = mongoose.connect(process.env.MONGO_URI, {
+    dbConnectPromise = mongoose.connect(mongoUri, {
       maxPoolSize: 15,
       minPoolSize: 1,
       socketTimeoutMS: 45000,
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 10000,
       connectTimeoutMS: 10000,
       retryWrites: true,
       w: "majority",
     }).then(async (conn) => {
+      lastDbError = "";
       console.log("✅ MongoDB connected with optimized pool");
       warmCache();
       startDbKeepAlive();
       return conn;
     }).catch((err) => {
+      lastDbError = err?.message || "MongoDB connection failed";
       dbConnectPromise = null;
       throw err;
     });
@@ -554,7 +563,12 @@ app.use("/api", async (req, res, next) => {
     await ensureDbConnected();
     next();
   } catch (err) {
-    res.status(503).json({ error: "Database connecting, please retry shortly" });
+    const missingUri = !String(process.env.MONGO_URI || process.env.MONGO_URL || "").trim();
+    res.status(503).json({
+      error: missingUri
+        ? "Database not configured: add MONGO_URI to Render Environment Variables."
+        : "Database connecting, please retry shortly",
+    });
   }
 });
 // ✅ Root, health & favicon handlers
@@ -569,6 +583,9 @@ app.get("/", (req, res) => {
 app.get("/health", (req, res) => {
   res.status(200).json({
     status: "ok",
+    dbConnected: mongoose.connection.readyState === 1,
+    mongoUriConfigured: Boolean(String(process.env.MONGO_URI || process.env.MONGO_URL || "").trim()),
+    merchantSyncConfigured: isMerchantSyncConfigured(),
     emailConfigured: isEmailConfigured(),
     emailProvider: getEmailProviderName(),
     timestamp: new Date().toISOString(),
