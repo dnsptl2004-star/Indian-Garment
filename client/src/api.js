@@ -47,7 +47,7 @@ export const buildProductShareUrl = (product) => {
       : String(product || "");
   const cleanId = String(id || "").trim();
   if (!cleanId) return `${origin}/`;
-  return `${origin}/?product=${encodeURIComponent(cleanId)}`;
+  return `${origin}/product/${encodeURIComponent(cleanId)}`;
 };
 
 export const extractSharedProductId = (search = null, pathname = null) => {

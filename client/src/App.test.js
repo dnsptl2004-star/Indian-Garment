@@ -142,7 +142,7 @@ test("prefills VisitShopPage when opened via Try in Shop", () => {
 
 test("builds and extracts shareable product links and handles native share / clipboard", async () => {
   const shareUrl = buildProductShareUrl({ _id: "6769abcd1234567890ef1234" });
-  expect(shareUrl).toContain("/?product=6769abcd1234567890ef1234");
+  expect(shareUrl).toContain("/product/6769abcd1234567890ef1234");
   expect(extractSharedProductId("?product=6769abcd1234567890ef1234", "/")).toBe(
     "6769abcd1234567890ef1234"
   );
@@ -153,7 +153,7 @@ test("builds and extracts shareable product links and handles native share / cli
   // Capacitor native origin should always resolve to PUBLIC_STORE_URL
   const origCap = window.Capacitor;
   window.Capacitor = { isNativePlatform: () => true };
-  expect(buildProductShareUrl({ _id: "prod99" })).toBe(`${PUBLIC_STORE_URL}/?product=prod99`);
+  expect(buildProductShareUrl({ _id: "prod99" })).toBe(`${PUBLIC_STORE_URL}/product/prod99`);
   window.Capacitor = origCap;
 
   // Fallback clipboard copy when navigator.share is unavailable
@@ -164,7 +164,7 @@ test("builds and extracts shareable product links and handles native share / cli
   });
   const res = await shareProductLink({ _id: "prod42", name: "Silk Kurta", price: 1499 });
   expect(res.method).toBe("copied");
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/?product=prod42"));
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/product/prod42"));
 });
 
 test("displays Vadnagar (384355) delivery notice, checks product delivery pincode, blocks 380001 and allows 384355 checkout", async () => {
@@ -636,6 +636,9 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
     "https://indiangarment.vercel.app/visit-shop"
   );
+  expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toMatch(
+    /Visit Indian Garment near Nagrik Bank/i
+  );
   unmount();
 
   window.history.pushState({}, "", "/return-policy");
@@ -643,6 +646,46 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
     "https://indiangarment.vercel.app/return-policy"
   );
+  expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toMatch(
+    /No change-of-mind returns/i
+  );
+});
+
+test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with unique meta tags and product text", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const {
+    buildProductMetaDescription,
+    buildSeoHtml,
+    buildSitemapXml,
+    filterPublicCatalog,
+  } = require("../scripts/generate-seo-pages");
+
+  const seedProducts = filterPublicCatalog(
+    JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "public", "catalog-seed.json"), "utf8"))
+  );
+  expect(seedProducts.length).toBeGreaterThanOrEqual(10);
+
+  const xml = buildSitemapXml(seedProducts);
+  expect(xml).toContain("<loc>https://indiangarment.vercel.app/</loc>");
+  expect(xml).toContain("<loc>https://indiangarment.vercel.app/visit-shop</loc>");
+  expect(xml).toContain("<loc>https://indiangarment.vercel.app/return-policy</loc>");
+  expect(xml).toContain(`/product/${seedProducts[0]._id}</loc>`);
+  expect(xml).not.toContain("?product=");
+
+  const baseHtml = fs.readFileSync(path.resolve(__dirname, "..", "public", "index.html"), "utf8");
+  const sample = seedProducts[0];
+  const productHtml = buildSeoHtml(baseHtml, {
+    title: `${sample.name} | Indian Garment Vadnagar`,
+    description: buildProductMetaDescription(sample),
+    canonicalUrl: `https://indiangarment.vercel.app/product/${sample._id}`,
+    initialBodyHtml: `<main><h1>${sample.name}</h1><p>₹${sample.price}</p></main>`,
+  });
+  expect(productHtml).toContain(`<title>${sample.name} | Indian Garment Vadnagar</title>`);
+  expect(productHtml).toContain(
+    `<link rel="canonical" href="https://indiangarment.vercel.app/product/${sample._id}" />`
+  );
+  expect(productHtml).toContain(`<h1>${sample.name}</h1>`);
 });
 
 test("renders /order-success directly without 404 or counting purchase when no real order exists", () => {

@@ -215,7 +215,7 @@ export function buildMerchantProductPayload(product, storeBaseUrl, backendBaseUr
 
   const imageLink = resolvedPhotos[0] || "";
   const additionalImageLinks = resolvedPhotos.slice(1, 10);
-  const link = storeBaseUrl && id ? `${storeBaseUrl}/?product=${encodeURIComponent(id)}` : "";
+  const link = storeBaseUrl && id ? `${storeBaseUrl}/product/${encodeURIComponent(id)}` : "";
 
   const missingFields = [];
   if (!title) missingFields.push("name (title)");

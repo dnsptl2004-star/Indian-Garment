@@ -1,1 +1,414 @@
-[{"_id":"6b0fb2b15dad07158d58d739","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0fb2b15dad07158d58d739.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Silk","color":"","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:54:57.567Z","updatedAt":"2026-12-02T05:54:57.567Z","__v":0},{"_id":"6b0fb26b5dad07158d58d736","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0fb26b5dad07158d58d736.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Silk","color":"","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:53:47.143Z","updatedAt":"2026-12-02T05:53:47.143Z","__v":0},{"_id":"6b0fb0635dad07158d58d718","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0fb0635dad07158d58d718.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Silk","color":"","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:45:07.477Z","updatedAt":"2026-12-02T05:45:07.477Z","__v":0},{"_id":"6b0faf895dad07158d58d700","name":"Short kurta","category":"Kurta","price":1399,"discountPrice":1499,"sku":"","img":"./catalog-img/6b0faf895dad07158d58d700.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Pure Cotton","color":"Royal Maroon","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:41:29.966Z","updatedAt":"2026-12-02T05:41:29.966Z","__v":0},{"_id":"6b0faefe5dad07158d58d6fd","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0faefe5dad07158d58d6fd.webp","description":"","size":["XL","XXL","L"],"brand":"Indian Garment","fabric":"Silk","color":"","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:39:10.445Z","updatedAt":"2026-12-02T05:39:10.445Z","__v":0},{"_id":"6b0fae0f5dad07158d58d6f4","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0fae0f5dad07158d58d6f4.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Silk","color":"Royal Maroon","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:35:11.050Z","updatedAt":"2026-12-02T05:36:24.105Z","__v":0},{"_id":"6b0fadae5dad07158d58d6f1","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0fadae5dad07158d58d6f1.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Silk","color":"Royal Maroon","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:33:34.870Z","updatedAt":"2026-12-02T05:36:57.390Z","__v":0},{"_id":"6b0fad6d5dad07158d58d6ee","name":"Silk Kurta & Pajama","category":"Kurta","price":1999,"discountPrice":2199,"sku":"","img":"./catalog-img/6b0fad6d5dad07158d58d6ee.webp","description":"","size":["L","XL","XXL"],"brand":"Indian Garment","fabric":"Silk","color":"Royal Maroon","occasion":"Festive","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-12-02T05:32:29.783Z","updatedAt":"2026-12-02T05:37:35.992Z","__v":0},{"_id":"6a50a68336726e232d24cbd4","name":"Navy Blue Shirt , White Pant","category":"Shirt","price":799,"discountPrice":1199,"sku":"","img":"./catalog-img/6a50a68336726e232d24cbd4.webp","description":"Only garment not redimade shirt and Pant.","size":["Free Size"],"brand":"Indian Garment","fabric":"Pure Cotton","color":"Navy Blue , White","occasion":"Formal","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-07-10T08:00:03.417Z","updatedAt":"2026-12-02T05:49:14.970Z","__v":0},{"_id":"6a50a56f36726e232d24cbb8","name":"Baby Pink Shirt , White Pant","category":"Shirt","price":799,"discountPrice":1199,"sku":"","img":"./catalog-img/6a50a56f36726e232d24cbb8.webp","description":"Only garment not redimade shirt and Pant.","size":["Free Size"],"brand":"Indian Garment","fabric":"Pure Cotton","color":"Baby Pink , White","occasion":"Formal","inStock":true,"ratings":0,"reviews":0,"createdAt":"2026-07-10T07:55:27.739Z","updatedAt":"2026-12-02T05:48:30.517Z","__v":0},{"sku":"","ratings":0,"reviews":0,"_id":"69cf83f2dd5559b144a0978f","name":"Black Shirt , Grey Pant","category":"Shirt","price":799,"img":"./catalog-img/69cf83f2dd5559b144a0978f.webp","description":"Only garment not redimade shirt and Pant.","size":["Free Size"],"brand":"Indian Garment","fabric":"Pure Cotton","color":"Black , Grey","occasion":"Formal","inStock":true,"__v":0,"createdAt":"2026-04-03T09:10:10.930Z","updatedAt":"2026-12-02T05:48:00.172Z","discountPrice":1199},{"sku":"","ratings":0,"reviews":0,"_id":"69cf83f2dd5559b144a0978d","name":"Wine Red Shirt , Black Pant","category":"Shirt","price":799,"img":"./catalog-img/69cf83f2dd5559b144a0978d.webp","description":"Only garment not redimade shirt and Pant.","size":["Free Size"],"brand":"Indian Garment","fabric":"Pure Cotton","color":"Wine Red , Black","occasion":"Formal","inStock":true,"__v":0,"createdAt":"2026-04-03T09:10:10.929Z","updatedAt":"2026-12-02T05:47:20.658Z","discountPrice":1199}]
+[
+  {
+    "_id": "6b2e7520399935b84f30aa21",
+    "name": "Shirt & Pant cloth material",
+    "category": "Shirt",
+    "price": 1049,
+    "discountPrice": 1399,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image?v=1798347420625",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image?v=1798347420625",
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image/1?v=1798347420625"
+    ],
+    "description": "This is only garment not redimade.",
+    "size": [
+      "Free Size"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Linen",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e7474399935b84f30aa1a",
+    "name": "Men's Track Paint",
+    "category": "Men's Track Pants",
+    "price": 499,
+    "discountPrice": 799,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7474399935b84f30aa1a/image?v=1798206580215",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7474399935b84f30aa1a/image?v=1798206580215"
+    ],
+    "description": "For more colours contact us.",
+    "size": [
+      "S",
+      "32",
+      "34",
+      "36",
+      "38"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Imported fake cotton",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e73f2399935b84f30aa13",
+    "name": "T-shirt",
+    "category": "T-shirts",
+    "price": 399,
+    "discountPrice": 499,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e73f2399935b84f30aa13/image?v=1798206450834",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e73f2399935b84f30aa13/image?v=1798206450834"
+    ],
+    "description": "For more detail contact us.",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "T-shirt material",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e7391399935b84f30aa06",
+    "name": "T-shirt",
+    "category": "T-shirts",
+    "price": 399,
+    "discountPrice": 599,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7391399935b84f30aa06/image?v=1798206353274",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7391399935b84f30aa06/image?v=1798206353274"
+    ],
+    "description": "For more information contact us.",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "T-shirt material",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e709d399935b84f30a9ff",
+    "name": "T-shirt",
+    "category": "T-shirts",
+    "price": 499,
+    "discountPrice": 699,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e709d399935b84f30a9ff/image?v=1798205597506",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e709d399935b84f30a9ff/image?v=1798205597506"
+    ],
+    "description": "Fore more information contact us.",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "T-shirt material",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e6f37399935b84f30a9f2",
+    "name": "T-shirt",
+    "category": "T-shirts",
+    "price": 499,
+    "discountPrice": 699,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e6f37399935b84f30a9f2/image?v=1798205482068",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e6f37399935b84f30a9f2/image?v=1798205482068"
+    ],
+    "description": "For more information contact us.",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "T-shirt material",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e4e911da7c33a8afe40dc",
+    "name": "T-shirt",
+    "category": "T-shirts",
+    "price": 499,
+    "discountPrice": 799,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4e911da7c33a8afe40dc/image?v=1798206372418",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4e911da7c33a8afe40dc/image?v=1798206372418"
+    ],
+    "description": "For more T-shirt visit the shop.",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "T-shirt material",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e4de61da7c33a8afe40ce",
+    "name": "Linen Track Paint",
+    "category": "Pant",
+    "price": 599,
+    "discountPrice": 999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4de61da7c33a8afe40ce/image?v=1798281535280",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4de61da7c33a8afe40ce/image?v=1798281535280"
+    ],
+    "description": "Color Available.For more color contact us.",
+    "size": [
+      "32",
+      "34",
+      "36",
+      "38",
+      "Free Size"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Linen",
+    "inStock": true
+  },
+  {
+    "_id": "6b2e4d621da7c33a8afe40c7",
+    "name": "Cotton Track Paint",
+    "category": "Men's Track Pants",
+    "price": 599,
+    "discountPrice": 999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4d621da7c33a8afe40c7/image?v=1798197855586",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4d621da7c33a8afe40c7/image?v=1798197855586"
+    ],
+    "description": "Color Available. For more color contact us.",
+    "size": [
+      "S",
+      "32",
+      "34",
+      "36",
+      "38"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Pure Cotton",
+    "inStock": true
+  },
+  {
+    "_id": "6b11087c24dfa06c4b21ee04",
+    "name": "Kurta & Pajama",
+    "category": "Festive Wear",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b11087c24dfa06c4b21ee04/image?v=1798091640986",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b11087c24dfa06c4b21ee04/image?v=1798091640986"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b11081e24dfa06c4b21edeb",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b11081e24dfa06c4b21edeb/image?v=1798091489025",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b11081e24dfa06c4b21edeb/image?v=1798091489025"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0fb2b15dad07158d58d739",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb2b15dad07158d58d739/image?v=1798091497938",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb2b15dad07158d58d739/image?v=1798091497938"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0fb26b5dad07158d58d736",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb26b5dad07158d58d736/image?v=1798091515786",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb26b5dad07158d58d736/image?v=1798091515786"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0fb0635dad07158d58d718",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb0635dad07158d58d718/image?v=1798091204448",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb0635dad07158d58d718/image?v=1798091204448"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0faf895dad07158d58d700",
+    "name": "Short kurta",
+    "category": "Kurta",
+    "price": 549,
+    "discountPrice": 1099,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0faf895dad07158d58d700/image?v=1798091358485",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0faf895dad07158d58d700/image?v=1798091358485"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Pure Cotton",
+    "inStock": true
+  },
+  {
+    "_id": "6b0faefe5dad07158d58d6fd",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0faefe5dad07158d58d6fd/image?v=1798091427556",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0faefe5dad07158d58d6fd/image?v=1798091427556"
+    ],
+    "description": "",
+    "size": [
+      "XL",
+      "XXL",
+      "L",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0fae0f5dad07158d58d6f4",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fae0f5dad07158d58d6f4/image?v=1798091445581",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fae0f5dad07158d58d6f4/image?v=1798091445581"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0fadae5dad07158d58d6f1",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fadae5dad07158d58d6f1/image?v=1798091459270",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fadae5dad07158d58d6f1/image?v=1798091459270"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  },
+  {
+    "_id": "6b0fad6d5dad07158d58d6ee",
+    "name": "Silk Kurta & Pajama",
+    "category": "Kurta",
+    "price": 1799,
+    "discountPrice": 1999,
+    "sku": "",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fad6d5dad07158d58d6ee/image?v=1798091473264",
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fad6d5dad07158d58d6ee/image?v=1798091473264"
+    ],
+    "description": "",
+    "size": [
+      "L",
+      "XL",
+      "XXL",
+      "M"
+    ],
+    "brand": "Indian Garment",
+    "fabric": "Silk",
+    "inStock": true
+  }
+]

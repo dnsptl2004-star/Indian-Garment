@@ -22,7 +22,7 @@
   "scripts": {
     "dev": "react-scripts start",
     "start": "react-scripts start",
-    "build": "react-scripts build",
+    "build": "react-scripts build && node scripts/generate-seo-pages.js",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
     "cap:sync": "npm run build && npx cap sync android && node scripts/fix-android-gradle.js",

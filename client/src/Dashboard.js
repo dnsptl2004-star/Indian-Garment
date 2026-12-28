@@ -342,7 +342,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     setSelectedSize(defaultSize);
     const productId = p._id || p.id;
     if (!skipHistory && productId && typeof window !== "undefined" && window.history?.pushState) {
-      const targetUrl = `/?product=${encodeURIComponent(String(productId))}`;
+      const targetUrl = `/product/${encodeURIComponent(String(productId))}`;
       const currentUrl = `${window.location.pathname}${window.location.search}`;
       if (currentUrl !== targetUrl) {
         window.history.pushState({ tab: "products", productId: String(productId) }, "", targetUrl);
@@ -443,29 +443,52 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     if (typeof document === "undefined") return;
     const baseCanonicalTitle =
       "Ramanlal Somachandas Patel, Indian Fashion | Men's Clothing Shop in Vadnagar";
+    const baseDesc =
+      "Visit Ramanlal Somachandas Patel, Indian Fashion (Indian Garment) at Mator Bazar, Near Nagrik Bank, Vadnagar 384355 for Kurtas, Cord Sets, Shirts, T-shirts, Track Pants, and Shooting & Shirting fabrics. Call +918866398458.";
 
     let canonicalHref = `${PUBLIC_STORE_URL}/`;
     let nextTitle = baseCanonicalTitle;
+    let nextDescription = baseDesc;
 
     if (selectedProduct && (selectedProduct._id || selectedProduct.id)) {
       const pid = encodeURIComponent(String(selectedProduct._id || selectedProduct.id));
-      canonicalHref = `${PUBLIC_STORE_URL}/?product=${pid}`;
+      canonicalHref = `${PUBLIC_STORE_URL}/product/${pid}`;
       nextTitle = `${selectedProduct.name} | Indian Garment Vadnagar`;
+      const fabricPart = selectedProduct.fabric ? ` (${selectedProduct.fabric})` : "";
+      const priceVal = Number(selectedProduct.price || 0).toLocaleString("en-IN");
+      const descPart = String(selectedProduct.description || "").trim();
+      const rawProductDesc = `${selectedProduct.name}${fabricPart} at ₹${priceVal} from Ramanlal Somachandas Patel, Indian Fashion in Vadnagar (384355).${descPart ? ` ${descPart}` : ""}`;
+      nextDescription =
+        rawProductDesc.length > 160 ? `${rawProductDesc.slice(0, 157).trimEnd()}...` : rawProductDesc;
     } else if (activeTab === "visit-shop") {
       canonicalHref = `${PUBLIC_STORE_URL}/visit-shop`;
       nextTitle = "Visit Our Shop in Vadnagar | Ramanlal Somachandas Patel, Indian Fashion";
+      nextDescription =
+        "Visit Indian Garment near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.";
     } else if (activeTab === "return-policy") {
       canonicalHref = `${PUBLIC_STORE_URL}/return-policy`;
       nextTitle = "Return and Exchange Policy | Indian Garment Vadnagar";
+      nextDescription =
+        "No change-of-mind returns. 2-day exchange for size or fit (unused, unwashed, unaltered with tags and bill) or replacement/refund for damaged, defective or wrong items in Vadnagar 384355.";
     } else if (activeTab === "order-success") {
       canonicalHref = `${PUBLIC_STORE_URL}/order-success`;
       nextTitle = "Order Confirmed | Indian Garment Vadnagar";
+      nextDescription = "Order confirmation from Indian Garment, Vadnagar 384355.";
     } else if (activeTab === "settings") {
       canonicalHref = `${PUBLIC_STORE_URL}/settings`;
       nextTitle = "Settings | Indian Garment Vadnagar";
+      nextDescription = "Account, size preferences, and Vadnagar 384355 delivery check for Indian Garment.";
     }
 
     document.title = nextTitle;
+    let descMeta = document.querySelector('meta[name="description"]');
+    if (!descMeta) {
+      descMeta = document.createElement("meta");
+      descMeta.setAttribute("name", "description");
+      document.head.appendChild(descMeta);
+    }
+    descMeta.setAttribute("content", nextDescription);
+
     let canonicalLink = document.querySelector('link[rel="canonical"]');
     if (!canonicalLink) {
       canonicalLink = document.createElement("link");
