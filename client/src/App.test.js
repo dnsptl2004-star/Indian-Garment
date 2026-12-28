@@ -613,7 +613,13 @@ test("configures Google indexing files, single main domain canonicals, title, an
   const indexHtml = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
   expect(indexHtml).not.toMatch(/noindex/i);
   expect(indexHtml).toContain(
-    "<title>Ramanlal Somachandas Patel, Indian Fashion | Men's Clothing Shop in Vadnagar</title>"
+    "<title>Indian Fashion | Men's Clothing Shop in Vadnagar</title>"
+  );
+  expect(indexHtml).toContain(
+    '<meta property="og:title" content="Indian Fashion | Men\'s Clothing Shop in Vadnagar" />'
+  );
+  expect(indexHtml).toContain(
+    "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, sherwanis, cord sets and shirts in Mator Bazar, Vadnagar. Visit our shop or order online."
   );
   expect(indexHtml).toContain('<link rel="canonical" href="https://indiangarment.vercel.app/" />');
   expect(indexHtml).toContain('"@type": "ClothingStore"');
@@ -661,6 +667,7 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
   const path = require("path");
   const {
     buildProductMetaDescription,
+    buildProductTitle,
     buildSeoHtml,
     buildSitemapXml,
     filterPublicCatalog,
@@ -670,6 +677,13 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
     JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "public", "catalog-seed.json"), "utf8"))
   );
   expect(seedProducts.length).toBeGreaterThanOrEqual(10);
+  for (const p of seedProducts) {
+    const t = buildProductTitle(p);
+    const d = buildProductMetaDescription(p);
+    expect(t.length).toBeLessThan(60);
+    expect(d.length).toBeGreaterThanOrEqual(120);
+    expect(d.length).toBeLessThanOrEqual(160);
+  }
 
   const xml = buildSitemapXml(seedProducts);
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/</loc>");

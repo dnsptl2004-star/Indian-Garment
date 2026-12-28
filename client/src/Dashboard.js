@@ -447,10 +447,18 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const baseCanonicalTitle =
-      "Ramanlal Somachandas Patel, Indian Fashion | Men's Clothing Shop in Vadnagar";
+    const baseCanonicalTitle = "Indian Fashion | Men's Clothing Shop in Vadnagar";
     const baseDesc =
-      "Visit Ramanlal Somachandas Patel, Indian Fashion (Indian Garment) at Mator Bazar, Near Nagrik Bank, Vadnagar 384355 for Kurtas, Cord Sets, Shirts, T-shirts, Track Pants, and Shooting & Shirting fabrics. Call +918866398458.";
+      "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, sherwanis, cord sets and shirts in Mator Bazar, Vadnagar. Visit our shop or order online.";
+
+    const buildBoundedProductTitle = (rawName) => {
+      const cleanName = String(rawName || "Garment").trim();
+      const longTitle = `${cleanName} | Indian Garment Vadnagar`;
+      if (longTitle.length < 60) return longTitle;
+      const shortTitle = `${cleanName} | Indian Garment`;
+      if (shortTitle.length < 60) return shortTitle;
+      return `${cleanName.slice(0, 39).trimEnd()}... | Indian Garment`;
+    };
 
     let canonicalHref = `${PUBLIC_STORE_URL}/`;
     let nextTitle = baseCanonicalTitle;
@@ -459,23 +467,26 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     if (selectedProduct && (selectedProduct._id || selectedProduct.id)) {
       const pid = encodeURIComponent(String(selectedProduct._id || selectedProduct.id));
       canonicalHref = `${PUBLIC_STORE_URL}/product/${pid}`;
-      nextTitle = `${selectedProduct.name} | Indian Garment Vadnagar`;
+      nextTitle = buildBoundedProductTitle(selectedProduct.name);
       const fabricPart = selectedProduct.fabric ? ` (${selectedProduct.fabric})` : "";
       const priceVal = Number(selectedProduct.price || 0).toLocaleString("en-IN");
       const descPart = String(selectedProduct.description || "").trim();
-      const rawProductDesc = `${selectedProduct.name}${fabricPart} at ₹${priceVal} from Ramanlal Somachandas Patel, Indian Fashion in Vadnagar (384355).${descPart ? ` ${descPart}` : ""}`;
+      let rawProductDesc = `${selectedProduct.name}${fabricPart} at ₹${priceVal} from Ramanlal Somachandas Patel, Indian Fashion in Vadnagar (384355).${descPart ? ` ${descPart}` : ""}`;
+      if (rawProductDesc.length < 120) {
+        rawProductDesc = `${rawProductDesc} Order online for Vadnagar (384355) delivery or visit our shop in Mator Bazar.`;
+      }
       nextDescription =
         rawProductDesc.length > 160 ? `${rawProductDesc.slice(0, 157).trimEnd()}...` : rawProductDesc;
     } else if (activeTab === "visit-shop") {
       canonicalHref = `${PUBLIC_STORE_URL}/visit-shop`;
-      nextTitle = "Visit Our Shop in Vadnagar | Ramanlal Somachandas Patel, Indian Fashion";
+      nextTitle = "Visit Our Shop in Vadnagar | Indian Fashion";
       nextDescription =
         "Visit Indian Garment near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.";
     } else if (activeTab === "return-policy") {
       canonicalHref = `${PUBLIC_STORE_URL}/return-policy`;
       nextTitle = "Return and Exchange Policy | Indian Garment Vadnagar";
       nextDescription =
-        "No change-of-mind returns. 2-day exchange for size or fit (unused, unwashed, unaltered with tags and bill) or replacement/refund for damaged, defective or wrong items in Vadnagar 384355.";
+        "No change-of-mind returns. 2-day exchange for size or fit with tags and bill, or replacement/refund for damaged, defective or wrong items in Vadnagar.";
     } else if (activeTab === "privacy-policy") {
       canonicalHref = `${PUBLIC_STORE_URL}/privacy-policy`;
       nextTitle = "Privacy Policy | Indian Garment Vadnagar";
@@ -484,21 +495,29 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     } else if (activeTab === "order-success") {
       canonicalHref = `${PUBLIC_STORE_URL}/order-success`;
       nextTitle = "Order Confirmed | Indian Garment Vadnagar";
-      nextDescription = "Order confirmation from Indian Garment, Vadnagar 384355.";
+      nextDescription =
+        "Order confirmation for your purchase at Indian Garment (Ramanlal Somachandas Patel, Indian Fashion), Mator Bazar, Vadnagar 384355.";
     } else if (activeTab === "settings") {
       canonicalHref = `${PUBLIC_STORE_URL}/settings`;
       nextTitle = "Settings | Indian Garment Vadnagar";
-      nextDescription = "Account, size preferences, and Vadnagar 384355 delivery check for Indian Garment.";
+      nextDescription =
+        "Manage your Indian Garment account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.";
     }
 
     document.title = nextTitle;
-    let descMeta = document.querySelector('meta[name="description"]');
-    if (!descMeta) {
-      descMeta = document.createElement("meta");
-      descMeta.setAttribute("name", "description");
-      document.head.appendChild(descMeta);
-    }
-    descMeta.setAttribute("content", nextDescription);
+    const upsertMeta = (attrName, attrValue, content) => {
+      let el = document.querySelector(`meta[${attrName}="${attrValue}"]`);
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute(attrName, attrValue);
+        document.head.appendChild(el);
+      }
+      el.setAttribute("content", content);
+    };
+    upsertMeta("name", "description", nextDescription);
+    upsertMeta("property", "og:title", nextTitle);
+    upsertMeta("property", "og:description", nextDescription);
+    upsertMeta("property", "og:url", canonicalHref);
 
     let canonicalLink = document.querySelector('link[rel="canonical"]');
     if (!canonicalLink) {
@@ -588,7 +607,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       lastProductsFetchRef.current = Date.now();
       try {
         localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
-      } catch {}
+      } catch { }
 
       if (isManualRefresh) {
         setMessage("Catalog refreshed successfully");
@@ -607,7 +626,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         lastProductsFetchRef.current = Date.now();
         try {
           localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
-        } catch {}
+        } catch { }
       } catch (err2) {
         const serverErr = err2?.response?.data?.error;
         setMessage((prev) => prev || (serverErr && serverErr.includes("MONGO_URI") ? serverErr : "Unable to load products. Please check connection."));
@@ -634,19 +653,19 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     try {
       const { data } = await authApi.get(`/checkout/addresses/${encodeURIComponent(user.email)}`);
       if (Array.isArray(data)) setSavedAddresses(data);
-    } catch {}
+    } catch { }
   }, [user?.email]);
 
   useEffect(() => {
-    try { localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart)); } catch {}
+    try { localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart)); } catch { }
   }, [cart]);
 
   useEffect(() => {
-    try { localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist)); } catch {}
+    try { localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist)); } catch { }
   }, [wishlist]);
 
   useEffect(() => {
-    try { localStorage.setItem(USER_PREFS_STORAGE_KEY, JSON.stringify(userPrefs)); } catch {}
+    try { localStorage.setItem(USER_PREFS_STORAGE_KEY, JSON.stringify(userPrefs)); } catch { }
   }, [userPrefs]);
 
   useEffect(() => {
@@ -710,7 +729,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             setProducts((prev) => (prev.length > 0 ? prev : cleanSeed));
             setIsCatalogLoading(false);
           }
-        } catch {}
+        } catch { }
       }, 450);
     }
 
@@ -846,7 +865,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             ...(pinVal.length === 6 ? { pincode: pinVal } : {}),
           };
         }
-      } catch {}
+      } catch { }
 
       setShippingAddress((prev) => ({
         ...prev,
@@ -1116,14 +1135,14 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       if (!isDuplicateAddr) {
         authApi.post(`/checkout/addresses`, { ...normalizedAddr, userEmail: user.email })
           .then(() => fetchAddresses())
-          .catch(() => {});
+          .catch(() => { });
       }
 
       trackPurchaseEvent(res.data, orderPayload.items, trackedPurchaseIdsRef.current);
       setCreatedOrder(res.data);
       try {
         window.sessionStorage?.setItem(LAST_CONFIRMED_ORDER_KEY, JSON.stringify(res.data));
-      } catch {}
+      } catch { }
       setCart([]);
       setCheckoutStep(3);
       navigateToTab("order-success");
@@ -1654,7 +1673,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               onClick={() => {
                 try {
                   window.sessionStorage?.removeItem(LAST_CONFIRMED_ORDER_KEY);
-                } catch {}
+                } catch { }
                 setCheckoutStep(1);
                 navigateToTab("orders");
               }}
@@ -1666,7 +1685,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               onClick={() => {
                 try {
                   window.sessionStorage?.removeItem(LAST_CONFIRMED_ORDER_KEY);
-                } catch {}
+                } catch { }
                 setCreatedOrder(null);
                 setCheckoutStep(1);
                 navigateToTab("products");
@@ -1764,131 +1783,131 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             />
 
             <section id="catalog-section" className="store-catalog">
-            <div className="catalog-toolbar">
-              <div className="toolbar-top">
-                <div>
-                  <h3 className="catalog-title">Garment Collection</h3>
-                  <span className="catalog-count">{filteredProducts.length} items available</span>
+              <div className="catalog-toolbar">
+                <div className="toolbar-top">
+                  <div>
+                    <h3 className="catalog-title">Garment Collection</h3>
+                    <span className="catalog-count">{filteredProducts.length} items available</span>
+                  </div>
+
+                  <div className="toolbar-search-box">
+                    <input
+                      type="text"
+                      placeholder="Search kurtas, shirts, cord sets, fabrics..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                    {searchTerm && (
+                      <button className="btn-clear-search" onClick={() => setSearchTerm("")}>
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="toolbar-search-box">
-                  <input
-                    type="text"
-                    placeholder="Search kurtas, shirts, cord sets, fabrics..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                  />
-                  {searchTerm && (
-                    <button className="btn-clear-search" onClick={() => setSearchTerm("")}>
-                      ✕
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Category Filter Pills */}
-              <div className="category-pills-bar">
-                {categories.map((c) => (
-                  <button
-                    key={c}
-                    className={`category-pill ${categoryFilter === c ? "active" : ""}`}
-                    onClick={() => setCategoryFilter(c)}
-                  >
-                    {c === "all" ? "All Garments" : c}
-                  </button>
-                ))}
-              </div>
-
-              {/* Sub-Filters: Fabric, Sort, In-Stock */}
-              <div className="sub-filters-bar">
-                <div className="fabric-filter-group">
-                  <span className="filter-group-label">Fabric:</span>
-                  {fabrics.map((f) => (
+                {/* Category Filter Pills */}
+                <div className="category-pills-bar">
+                  {categories.map((c) => (
                     <button
-                      key={f}
-                      className={`filter-btn ${fabricFilter === f ? "active" : ""}`}
-                      onClick={() => setFabricFilter(f)}
+                      key={c}
+                      className={`category-pill ${categoryFilter === c ? "active" : ""}`}
+                      onClick={() => setCategoryFilter(c)}
                     >
-                      {f === "all" ? "All" : f}
+                      {c === "all" ? "All Garments" : c}
                     </button>
                   ))}
                 </div>
 
-                <div className="sort-group">
-                  <button
-                    type="button"
-                    className={`filter-btn btn-wishlist-filter ${wishlistOnly ? "active" : ""}`}
-                    onClick={() => setWishlistOnly((prev) => !prev)}
-                  >
-                    {wishlistOnly ? "♥" : "♡"} Saved ({wishlist.length})
-                  </button>
+                {/* Sub-Filters: Fabric, Sort, In-Stock */}
+                <div className="sub-filters-bar">
+                  <div className="fabric-filter-group">
+                    <span className="filter-group-label">Fabric:</span>
+                    {fabrics.map((f) => (
+                      <button
+                        key={f}
+                        className={`filter-btn ${fabricFilter === f ? "active" : ""}`}
+                        onClick={() => setFabricFilter(f)}
+                      >
+                        {f === "all" ? "All" : f}
+                      </button>
+                    ))}
+                  </div>
 
-                  <label className="checkbox-stock">
-                    <input
-                      type="checkbox"
-                      checked={inStockOnly}
-                      onChange={(e) => setInStockOnly(e.target.checked)}
-                    />
-                    In Stock Only
-                  </label>
+                  <div className="sort-group">
+                    <button
+                      type="button"
+                      className={`filter-btn btn-wishlist-filter ${wishlistOnly ? "active" : ""}`}
+                      onClick={() => setWishlistOnly((prev) => !prev)}
+                    >
+                      {wishlistOnly ? "♥" : "♡"} Saved ({wishlist.length})
+                    </button>
 
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value)}
-                    className="select-sort"
-                  >
-                    <option value="featured">Featured</option>
-                    <option value="price-asc">Price: Low to High</option>
-                    <option value="price-desc">Price: High to Low</option>
-                    <option value="rating">Top Rated</option>
-                  </select>
+                    <label className="checkbox-stock">
+                      <input
+                        type="checkbox"
+                        checked={inStockOnly}
+                        onChange={(e) => setInStockOnly(e.target.checked)}
+                      />
+                      In Stock Only
+                    </label>
 
-                  <button
-                    className="btn-refresh"
-                    onClick={() => fetchProducts(true)}
-                    disabled={isRefreshing}
-                  >
-                    <span className={isRefreshing ? "spin-icon" : ""}>↻</span> Refresh
-                  </button>
+                    <select
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value)}
+                      className="select-sort"
+                    >
+                      <option value="featured">Featured</option>
+                      <option value="price-asc">Price: Low to High</option>
+                      <option value="price-desc">Price: High to Low</option>
+                      <option value="rating">Top Rated</option>
+                    </select>
+
+                    <button
+                      className="btn-refresh"
+                      onClick={() => fetchProducts(true)}
+                      disabled={isRefreshing}
+                    >
+                      <span className={isRefreshing ? "spin-icon" : ""}>↻</span> Refresh
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Products Grid */}
-            <div className="product-grid">
-              {filteredProducts.length > 0 ? (
-                filteredProducts.map((p, idx) => renderProductCard(p, idx))
-              ) : isCatalogLoading ? (
-                Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="product-card skeleton-card" aria-hidden="true">
-                    <div className="skeleton-img" />
-                    <div className="product-card-info">
-                      <div className="skeleton-line short" />
-                      <div className="skeleton-line" />
-                      <div className="skeleton-line medium" />
+              {/* Products Grid */}
+              <div className="product-grid">
+                {filteredProducts.length > 0 ? (
+                  filteredProducts.map((p, idx) => renderProductCard(p, idx))
+                ) : isCatalogLoading ? (
+                  Array.from({ length: 8 }).map((_, i) => (
+                    <div key={i} className="product-card skeleton-card" aria-hidden="true">
+                      <div className="skeleton-img" />
+                      <div className="product-card-info">
+                        <div className="skeleton-line short" />
+                        <div className="skeleton-line" />
+                        <div className="skeleton-line medium" />
+                      </div>
                     </div>
+                  ))
+                ) : (
+                  <div className="empty-catalog-state">
+                    <h4>No matching garments found</h4>
+                    <p>Try clearing your search query or adjusting your fabric/category filters.</p>
+                    <button
+                      className="btn-primary"
+                      onClick={() => {
+                        setSearchTerm("");
+                        setCategoryFilter("all");
+                        setFabricFilter("all");
+                        setInStockOnly(false);
+                        setWishlistOnly(false);
+                      }}
+                    >
+                      Reset Filters
+                    </button>
                   </div>
-                ))
-              ) : (
-                <div className="empty-catalog-state">
-                  <h4>No matching garments found</h4>
-                  <p>Try clearing your search query or adjusting your fabric/category filters.</p>
-                  <button
-                    className="btn-primary"
-                    onClick={() => {
-                      setSearchTerm("");
-                      setCategoryFilter("all");
-                      setFabricFilter("all");
-                      setInStockOnly(false);
-                      setWishlistOnly(false);
-                    }}
-                  >
-                    Reset Filters
-                  </button>
-                </div>
-              )}
-            </div>
-          </section>
+                )}
+              </div>
+            </section>
           </>
         );
 
@@ -1924,56 +1943,56 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                           const itemSizes = getCartItemSizes(item, products);
                           const activeSize = itemSizes.includes(item.size) ? item.size : itemSizes[0] || "M";
                           return (
-                          <div key={index} className="cart-item-row">
-                            <img
-                              src={item.img}
-                              alt={item.name}
-                              className="cart-item-thumb"
-                              onError={handleImgError}
-                            />
-                            <div className="cart-item-details">
-                              <h4>{item.name}</h4>
-                              <span className="cart-item-sub">
-                                Category: {item.category} | Fabric: {item.fabric}
-                              </span>
+                            <div key={index} className="cart-item-row">
+                              <img
+                                src={item.img}
+                                alt={item.name}
+                                className="cart-item-thumb"
+                                onError={handleImgError}
+                              />
+                              <div className="cart-item-details">
+                                <h4>{item.name}</h4>
+                                <span className="cart-item-sub">
+                                  Category: {item.category} | Fabric: {item.fabric}
+                                </span>
 
-                              <div className="cart-item-controls">
-                                <div className="size-select-box">
-                                  <span>Size:</span>
-                                  {itemSizes.length > 1 ? (
-                                    <select
-                                      value={activeSize}
-                                      onChange={(e) => updateCartItemSize(index, e.target.value)}
-                                    >
-                                      {itemSizes.map((s) => (
-                                        <option key={s} value={s}>{s}</option>
-                                      ))}
-                                    </select>
-                                  ) : (
-                                    <span className="size-static-badge">{activeSize}</span>
-                                  )}
-                                </div>
+                                <div className="cart-item-controls">
+                                  <div className="size-select-box">
+                                    <span>Size:</span>
+                                    {itemSizes.length > 1 ? (
+                                      <select
+                                        value={activeSize}
+                                        onChange={(e) => updateCartItemSize(index, e.target.value)}
+                                      >
+                                        {itemSizes.map((s) => (
+                                          <option key={s} value={s}>{s}</option>
+                                        ))}
+                                      </select>
+                                    ) : (
+                                      <span className="size-static-badge">{activeSize}</span>
+                                    )}
+                                  </div>
 
-                                <div className="qty-stepper">
-                                  <button onClick={() => updateCartQuantity(index, -1)} aria-label="Decrease">-</button>
-                                  <span>{item.quantity || 1}</span>
-                                  <button onClick={() => updateCartQuantity(index, 1)} aria-label="Increase">+</button>
+                                  <div className="qty-stepper">
+                                    <button onClick={() => updateCartQuantity(index, -1)} aria-label="Decrease">-</button>
+                                    <span>{item.quantity || 1}</span>
+                                    <button onClick={() => updateCartQuantity(index, 1)} aria-label="Increase">+</button>
+                                  </div>
                                 </div>
                               </div>
-                            </div>
 
-                            <div className="cart-item-price-area">
-                              <span className="cart-item-price">
-                                ₹{(Number(item.price || 0) * (item.quantity || 1)).toLocaleString("en-IN")}
-                              </span>
-                              <button
-                                className="btn-remove-item"
-                                onClick={() => removeFromCart(index)}
-                              >
-                                Remove
-                              </button>
+                              <div className="cart-item-price-area">
+                                <span className="cart-item-price">
+                                  ₹{(Number(item.price || 0) * (item.quantity || 1)).toLocaleString("en-IN")}
+                                </span>
+                                <button
+                                  className="btn-remove-item"
+                                  onClick={() => removeFromCart(index)}
+                                >
+                                  Remove
+                                </button>
+                              </div>
                             </div>
-                          </div>
                           );
                         })}
                       </div>
@@ -2281,108 +2300,108 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 {orders
                   .filter((o) => customerOrderFilter === "all" || (o.orderStatus || "pending").toLowerCase() === customerOrderFilter)
                   .map((order) => (
-                  <div key={order._id} className="order-box">
-                    <div className="order-box-header">
-                      <div>
-                        <span className="order-ref">Order #{order._id.slice(-8).toUpperCase()}</span>
-                        <span className="order-date">
-                          Placed on{" "}
-                          {new Date(order.createdAt).toLocaleDateString("en-IN", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })}
+                    <div key={order._id} className="order-box">
+                      <div className="order-box-header">
+                        <div>
+                          <span className="order-ref">Order #{order._id.slice(-8).toUpperCase()}</span>
+                          <span className="order-date">
+                            Placed on{" "}
+                            {new Date(order.createdAt).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </span>
+                        </div>
+                        <span className={`status-pill status-${order.orderStatus || "pending"}`}>
+                          {order.orderStatus || "Processing"}
                         </span>
                       </div>
-                      <span className={`status-pill status-${order.orderStatus || "pending"}`}>
-                        {order.orderStatus || "Processing"}
-                      </span>
-                    </div>
 
-                    <div className="order-items-grid">
-                      {(order.items || []).map((it, idx) => (
-                        <div key={idx} className="ordered-item-cell">
-                          <div className="ordered-item-main">
-                            <img
-                              src={resolveOrderItemImage(it, productImageById)}
-                              alt={it.name || "Garment"}
-                              className="ordered-item-thumb"
-                              loading="eager"
-                              decoding="async"
-                              onError={(e) => {
-                                e.currentTarget.onerror = null;
-                                e.currentTarget.src = FALLBACK_GARMENT_IMAGE;
-                              }}
-                            />
-                            <div className="ordered-item-info">
-                              <strong>{it.name}</strong>
-                              <span className="item-specs">
-                                Size: {it.size || "M"} • Qty: {it.quantity || 1} • ₹{Number(it.price || 0).toLocaleString("en-IN")}
-                              </span>
+                      <div className="order-items-grid">
+                        {(order.items || []).map((it, idx) => (
+                          <div key={idx} className="ordered-item-cell">
+                            <div className="ordered-item-main">
+                              <img
+                                src={resolveOrderItemImage(it, productImageById)}
+                                alt={it.name || "Garment"}
+                                className="ordered-item-thumb"
+                                loading="eager"
+                                decoding="async"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = FALLBACK_GARMENT_IMAGE;
+                                }}
+                              />
+                              <div className="ordered-item-info">
+                                <strong>{it.name}</strong>
+                                <span className="item-specs">
+                                  Size: {it.size || "M"} • Qty: {it.quantity || 1} • ₹{Number(it.price || 0).toLocaleString("en-IN")}
+                                </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="order-box-footer">
-                      <div className="delivery-info">
-                        <small>Delivery Address:</small>
-                        <span>{order.shippingAddress?.fullName}, {order.shippingAddress?.line1}, {order.shippingAddress?.city} - {order.shippingAddress?.pincode}</span>
-                        {buildGoogleMapsUrl(order.shippingAddress) && (
-                          <div>
-                            <a
-                              href={buildGoogleMapsUrl(order.shippingAddress)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="order-map-link"
-                            >
-                              📍 View Location on Google Maps ↗
-                            </a>
-                          </div>
-                        )}
-                        <div className="return-policy-note">
-                          Policy: No change-of-mind returns. 2-day size/fit exchange (tags &amp; bill) or damaged/wrong item support.{" "}
-                          <a
-                            href="/return-policy"
-                            className="policy-inline-link"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              navigateToTab("return-policy");
-                            }}
-                          >
-                            Return Policy
-                          </a>
-                        </div>
+                        ))}
                       </div>
 
-                      <div className="order-total-action">
-                        <div>
-                          <span className="order-grand-total">
-                            Total: ₹{Number(order.totalAmount || 0).toLocaleString("en-IN")}
-                          </span>
-                          {order.couponCode && Number(order.discountAmount || 0) > 0 && (
-                            <div className="coupon-feedback" style={{ marginTop: "4px", fontSize: "0.75rem" }}>
-                              {order.couponCode}: -₹{Number(order.discountAmount).toLocaleString("en-IN")} saved
+                      <div className="order-box-footer">
+                        <div className="delivery-info">
+                          <small>Delivery Address:</small>
+                          <span>{order.shippingAddress?.fullName}, {order.shippingAddress?.line1}, {order.shippingAddress?.city} - {order.shippingAddress?.pincode}</span>
+                          {buildGoogleMapsUrl(order.shippingAddress) && (
+                            <div>
+                              <a
+                                href={buildGoogleMapsUrl(order.shippingAddress)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="order-map-link"
+                              >
+                                📍 View Location on Google Maps ↗
+                              </a>
                             </div>
                           )}
+                          <div className="return-policy-note">
+                            Policy: No change-of-mind returns. 2-day size/fit exchange (tags &amp; bill) or damaged/wrong item support.{" "}
+                            <a
+                              href="/return-policy"
+                              className="policy-inline-link"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigateToTab("return-policy");
+                              }}
+                            >
+                              Return Policy
+                            </a>
+                          </div>
                         </div>
-                        <div className="order-action-btns">
-                          <button
-                            className="btn-cancel"
-                            disabled={["delivered", "cancelled"].includes(order.orderStatus)}
-                            onClick={() => cancelOrder(order._id)}
-                          >
-                            {order.orderStatus === "cancelled" ? "Cancelled" : "Cancel Order"}
-                          </button>
-                          <button className="btn-support" onClick={handleCall}>
-                            Need Assistance?
-                          </button>
+
+                        <div className="order-total-action">
+                          <div>
+                            <span className="order-grand-total">
+                              Total: ₹{Number(order.totalAmount || 0).toLocaleString("en-IN")}
+                            </span>
+                            {order.couponCode && Number(order.discountAmount || 0) > 0 && (
+                              <div className="coupon-feedback" style={{ marginTop: "4px", fontSize: "0.75rem" }}>
+                                {order.couponCode}: -₹{Number(order.discountAmount).toLocaleString("en-IN")} saved
+                              </div>
+                            )}
+                          </div>
+                          <div className="order-action-btns">
+                            <button
+                              className="btn-cancel"
+                              disabled={["delivered", "cancelled"].includes(order.orderStatus)}
+                              onClick={() => cancelOrder(order._id)}
+                            >
+                              {order.orderStatus === "cancelled" ? "Cancelled" : "Cancel Order"}
+                            </button>
+                            <button className="btn-support" onClick={handleCall}>
+                              Need Assistance?
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
               </div>
             )}
           </section>
