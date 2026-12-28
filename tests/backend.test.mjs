@@ -239,7 +239,7 @@ test("builds escaped order notification payloads and dispatches client + admin n
     assert.equal(gasErr.provider, "gmail-webhook");
 
     // Fallback to EMAIL_RELAY_URL if Apps Script returns 403
-    process.env.EMAIL_RELAY_URL = "https://client-ruddy-rho.vercel.app/api/send-order-email";
+    process.env.EMAIL_RELAY_URL = "https://indiangarment.vercel.app/api/send-order-email";
     globalThis.fetch = async (url) => {
       if (String(url).includes("script.google.com")) {
         return { ok: false, status: 403, text: async () => "<!DOCTYPE html>Forbidden" };
@@ -550,7 +550,7 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
 
   const built = buildMerchantProductPayload(
     readyProduct,
-    "https://client-ruddy-rho.vercel.app",
+    "https://indiangarment.vercel.app",
     "https://indian-garment-5dyf.onrender.com"
   );
   assert.equal(built.missingFields.length, 0);
@@ -567,7 +567,7 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
 
   const builtFallbackDesc = buildMerchantProductPayload(
     kurtaWithoutExplicitDesc,
-    "https://client-ruddy-rho.vercel.app",
+    "https://indiangarment.vercel.app",
     "https://indian-garment-5dyf.onrender.com"
   );
   assert.equal(builtFallbackDesc.missingFields.length, 0);
@@ -578,7 +578,7 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
 
   const builtIncomplete = buildMerchantProductPayload(
     missingBrandProduct,
-    "https://client-ruddy-rho.vercel.app",
+    "https://indiangarment.vercel.app",
     "https://indian-garment-5dyf.onrender.com"
   );
   assert.deepEqual(builtIncomplete.missingFields, ["brand", "img (valid non-placeholder image)"]);
@@ -591,7 +591,7 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
       private_key: "mock-key",
     }),
     serviceAccountKeyPath: "",
-    storeBaseUrl: "https://client-ruddy-rho.vercel.app",
+    storeBaseUrl: "https://indiangarment.vercel.app",
     backendBaseUrl: "https://indian-garment-5dyf.onrender.com",
   };
 
