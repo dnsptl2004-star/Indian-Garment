@@ -55,6 +55,7 @@ const PRODUCTS_CACHE_KEY = "ig_products_cache_v2";
 const CART_STORAGE_KEY = "ig_cart_v1";
 const WISHLIST_STORAGE_KEY = "ig_wishlist_v1";
 const USER_PREFS_STORAGE_KEY = "ig_user_prefs_v1";
+const LAST_CONFIRMED_ORDER_KEY = "ig_last_confirmed_order_v1";
 const DEFAULT_SIZES = ["S", "M", "L", "XL", "XXL"];
 
 export const getProductSizes = (product) => {
@@ -210,6 +211,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
     if (path === "/visit-shop") return "visit-shop";
     if (path === "/return-policy") return "return-policy";
+    if (path === "/order-success") return "order-success";
     if (path === "/settings") return "settings";
     return "products";
   });
@@ -255,7 +257,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const paymentMethod = "cod";
   const [isOrdering, setIsOrdering] = useState(false);
   const [isLocatingMap, setIsLocatingMap] = useState(false);
-  const [createdOrder, setCreatedOrder] = useState(null);
+  const [createdOrder, setCreatedOrder] = useState(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const saved = window.sessionStorage?.getItem(LAST_CONFIRMED_ORDER_KEY);
+      const parsed = saved ? JSON.parse(saved) : null;
+      const oid = parsed?.order?._id || parsed?._id || parsed?.id;
+      return oid ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
 
   const isNativeApp =
     typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
@@ -271,9 +283,11 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             ? "/visit-shop"
             : nextTab === "return-policy"
               ? "/return-policy"
-              : nextTab === "settings"
-                ? "/settings"
-                : "/";
+              : nextTab === "order-success"
+                ? "/order-success"
+                : nextTab === "settings"
+                  ? "/settings"
+                  : "/";
         if (window.location.pathname !== targetPath) {
           window.history.pushState({ tab: nextTab }, "", targetPath);
         }
@@ -285,7 +299,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             el.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         }, 40);
-      } else if ((nextTab === "visit-shop" || nextTab === "return-policy" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
+      } else if ((nextTab === "visit-shop" || nextTab === "return-policy" || nextTab === "order-success" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
@@ -386,9 +400,11 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           ? "visit-shop"
           : cleanPath === "/return-policy"
             ? "return-policy"
-            : cleanPath === "/settings"
-              ? "settings"
-              : "products";
+            : cleanPath === "/order-success"
+              ? "order-success"
+              : cleanPath === "/settings"
+                ? "settings"
+                : "products";
       setActiveTab(next);
       setSelectedProduct(null);
       setShowShopInfoModal(false);
@@ -441,6 +457,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     } else if (activeTab === "return-policy") {
       canonicalHref = `${PUBLIC_STORE_URL}/return-policy`;
       nextTitle = "Return and Exchange Policy | Indian Garment Vadnagar";
+    } else if (activeTab === "order-success") {
+      canonicalHref = `${PUBLIC_STORE_URL}/order-success`;
+      nextTitle = "Order Confirmed | Indian Garment Vadnagar";
     } else if (activeTab === "settings") {
       canonicalHref = `${PUBLIC_STORE_URL}/settings`;
       nextTitle = "Settings | Indian Garment Vadnagar";
@@ -1068,8 +1087,12 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
       trackPurchaseEvent(res.data, orderPayload.items, trackedPurchaseIdsRef.current);
       setCreatedOrder(res.data);
+      try {
+        window.sessionStorage?.setItem(LAST_CONFIRMED_ORDER_KEY, JSON.stringify(res.data));
+      } catch {}
       setCart([]);
       setCheckoutStep(3);
+      navigateToTab("order-success");
       setMessage("Your order has been placed successfully!");
       await fetchOrders();
     } catch (err) {
@@ -1481,6 +1504,147 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       );
     }
 
+    const renderOrderConfirmedCard = () => {
+      const orderIdDisplay = createdOrder?.order?._id || createdOrder?._id || "";
+      if (!orderIdDisplay) {
+        return (
+          <div className="order-confirmed-card">
+            <h3>No Completed Order Found</h3>
+            <p>
+              This page only displays confirmed orders after checkout is completed. No purchase was recorded.
+            </p>
+            <div className="order-confirmed-actions">
+              <button className="btn-primary" onClick={() => navigateToTab("orders")}>
+                View My Orders
+              </button>
+              <button
+                className="btn-outline"
+                onClick={() => {
+                  setCheckoutStep(1);
+                  navigateToTab("products");
+                }}
+              >
+                Continue Shopping
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      const notif = createdOrder.notifications || {};
+      const emailOk =
+        notif.email?.client?.status === "sent" || notif.email?.admin?.status === "sent";
+      const waOk =
+        notif.whatsapp?.client?.status === "sent" || notif.whatsapp?.admin?.status === "sent";
+      const resolvedShipping = createdOrder.shippingAddress || shippingAddress;
+      const orderWithFallback = {
+        ...createdOrder,
+        user: createdOrder.user || { name: user?.name || resolvedShipping.fullName, email: user?.email },
+        shippingAddress: resolvedShipping,
+      };
+      const adminWaUrl =
+        notif.links?.adminWhatsappUrl ||
+        buildOrderWhatsAppUrl(orderWithFallback, SUPPORT_NUMBER, "admin");
+      const customerEmailDisplay = orderWithFallback.user?.email || user?.email || "";
+      const totalPayable = Number(
+        createdOrder.order?.totalAmount ?? createdOrder.totalAmount ?? 0
+      );
+
+      return (
+        <div className="order-confirmed-card">
+          <h3>Order Confirmed</h3>
+          <p>
+            Thank you for shopping with Indian Garment. Your order has been placed successfully.
+          </p>
+          <div className="receipt-box">
+            <div><b>Order ID:</b> {orderIdDisplay}</div>
+            <div><b>Total Amount:</b> ₹{totalPayable.toLocaleString("en-IN")}</div>
+            <div><b>Payment Method:</b> Cash on Delivery (COD)</div>
+            {customerEmailDisplay && (
+              <div><b>Customer Gmail:</b> {customerEmailDisplay}</div>
+            )}
+            {resolvedShipping?.fullName && (
+              <div>
+                <b>Delivery Address:</b> {resolvedShipping.fullName}, {resolvedShipping.city} - {resolvedShipping.pincode}
+              </div>
+            )}
+            {buildGoogleMapsUrl(resolvedShipping) && (
+              <div>
+                <a
+                  href={buildGoogleMapsUrl(resolvedShipping)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="order-map-link"
+                >
+                  📍 View Delivery Location on Google Maps ↗
+                </a>
+              </div>
+            )}
+            <div>
+              <b>Policy:</b> No change-of-mind returns. 2-day size/fit exchange (unused, tags &amp; bill) or replacement/refund for damaged/wrong items.{" "}
+              <a
+                href="/return-policy"
+                className="policy-inline-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToTab("return-policy");
+                }}
+              >
+                Return Policy
+              </a>
+            </div>
+            <div className="order-notif-banner">
+              <span>
+                {emailOk || waOk
+                  ? `Automatic notification sent (${emailOk ? "Gmail ✓" : ""}${emailOk && waOk ? " • " : ""}${waOk ? "WhatsApp ✓" : ""}) to you & store admin.`
+                  : notif.pending
+                    ? "Sending automatic confirmation email to you & store admin..."
+                    : notif.email?.admin?.error
+                      ? `Automatic store email failed (${notif.email.admin.error}).`
+                      : notif.email?.admin?.reason
+                        ? `Automatic email not active (${notif.email.admin.reason}).`
+                        : "Order confirmed."}
+              </span>
+              {adminWaUrl && (
+                <div className="order-notif-actions">
+                  <a href={adminWaUrl} className="btn-whatsapp-order">
+                    💬 Send Order on WhatsApp to Store
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="order-confirmed-actions">
+            <button
+              className="btn-primary"
+              onClick={() => {
+                try {
+                  window.sessionStorage?.removeItem(LAST_CONFIRMED_ORDER_KEY);
+                } catch {}
+                setCheckoutStep(1);
+                navigateToTab("orders");
+              }}
+            >
+              View Order Status
+            </button>
+            <button
+              className="btn-outline"
+              onClick={() => {
+                try {
+                  window.sessionStorage?.removeItem(LAST_CONFIRMED_ORDER_KEY);
+                } catch {}
+                setCreatedOrder(null);
+                setCheckoutStep(1);
+                navigateToTab("products");
+              }}
+            >
+              Continue Shopping
+            </button>
+          </div>
+        </div>
+      );
+    };
+
     switch (activeTab) {
       case "visit-shop":
         return (
@@ -1685,6 +1849,13 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           </>
         );
 
+      case "order-success":
+        return (
+          <section className="store-cart" aria-label="Order Success">
+            {renderOrderConfirmedCard()}
+          </section>
+        );
+
       case "cart":
         return (
           <section className="store-cart">
@@ -1699,93 +1870,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 </button>
               </div>
             ) : checkoutStep === 3 ? (
-              <div className="order-confirmed-card">
-                <h3>Order Confirmed</h3>
-                <p>Thank you for shopping with Indian Garment. Your order details are confirmed below.</p>
-                {createdOrder && (() => {
-                  const notif = createdOrder.notifications || {};
-                  const emailOk =
-                    notif.email?.client?.status === "sent" || notif.email?.admin?.status === "sent";
-                  const waOk =
-                    notif.whatsapp?.client?.status === "sent" || notif.whatsapp?.admin?.status === "sent";
-                  const orderWithFallback = {
-                    ...createdOrder,
-                    user: createdOrder.user || { name: user?.name || shippingAddress.fullName, email: user?.email },
-                    shippingAddress: createdOrder.shippingAddress || shippingAddress,
-                  };
-                  const adminWaUrl =
-                    notif.links?.adminWhatsappUrl ||
-                    buildOrderWhatsAppUrl(orderWithFallback, SUPPORT_NUMBER, "admin");
-                  const customerEmailDisplay = orderWithFallback.user?.email || user?.email || "";
-                  return (
-                  <div className="receipt-box">
-                    <div><b>Order ID:</b> {createdOrder.order?._id || createdOrder._id}</div>
-                    <div><b>Total Amount:</b> ₹{Number(createdOrder.order?.totalAmount || createdOrder.totalAmount || 0).toLocaleString("en-IN")}</div>
-                    <div><b>Payment Method:</b> Cash on Delivery (COD)</div>
-                    {customerEmailDisplay && (
-                      <div><b>Customer Gmail:</b> {customerEmailDisplay}</div>
-                    )}
-                    <div><b>Delivery Address:</b> {shippingAddress.fullName}, {shippingAddress.city} - {shippingAddress.pincode}</div>
-                    {buildGoogleMapsUrl(createdOrder.shippingAddress || shippingAddress) && (
-                      <div>
-                        <a
-                          href={buildGoogleMapsUrl(createdOrder.shippingAddress || shippingAddress)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="order-map-link"
-                        >
-                          📍 View Delivery Location on Google Maps ↗
-                        </a>
-                      </div>
-                    )}
-                    <div>
-                      <b>Policy:</b> No change-of-mind returns. 2-day size/fit exchange (unused, tags &amp; bill) or replacement/refund for damaged/wrong items.{" "}
-                      <a
-                        href="/return-policy"
-                        className="policy-inline-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateToTab("return-policy");
-                        }}
-                      >
-                        Return Policy
-                      </a>
-                    </div>
-                    <div className="order-notif-banner">
-                      <span>
-                        {emailOk || waOk
-                          ? `Automatic notification sent (${emailOk ? "Gmail ✓" : ""}${emailOk && waOk ? " • " : ""}${waOk ? "WhatsApp ✓" : ""}) to you & store admin.`
-                          : notif.pending
-                            ? "Sending automatic confirmation email to you & store admin..."
-                            : notif.email?.admin?.error
-                              ? `Automatic store email failed (${notif.email.admin.error}).`
-                              : notif.email?.admin?.reason
-                                ? `Automatic email not active (${notif.email.admin.reason}).`
-                                : "Order confirmed."}
-                      </span>
-                      {adminWaUrl && (
-                        <div className="order-notif-actions">
-                          <a
-                            href={adminWaUrl}
-                            className="btn-whatsapp-order"
-                          >
-                            💬 Send Order on WhatsApp to Store
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  );
-                })()}
-                <div className="order-confirmed-actions">
-                  <button className="btn-primary" onClick={() => setActiveTab("orders")}>
-                    View Order Status
-                  </button>
-                  <button className="btn-outline" onClick={() => { setActiveTab("products"); setCheckoutStep(1); }}>
-                    Continue Shopping
-                  </button>
-                </div>
-              </div>
+              renderOrderConfirmedCard()
             ) : (
               <div className="cart-checkout-layout">
                 <div className="cart-left-col">

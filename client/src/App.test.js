@@ -296,7 +296,10 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     fireEvent.click(placeOrderBtn);
 
     await waitFor(() => {
+      expect(window.location.pathname).toBe("/order-success");
       expect(screen.getByText(/Order Confirmed/i)).toBeInTheDocument();
+      expect(screen.getByText(/Thank you for shopping with Indian Garment/i)).toBeInTheDocument();
+      expect(screen.getByText(/6769abcd1234567890ef8888/)).toBeInTheDocument();
     });
     const purchaseEvents = window.dataLayer.filter((e) => e && e.event === "purchase");
     expect(purchaseEvents).toHaveLength(1);
@@ -333,6 +336,7 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     );
   } finally {
     localStorage.removeItem("ig_cart_v1");
+    sessionStorage.removeItem("ig_last_confirmed_order_v1");
     getSpy.mockRestore();
     postSpy.mockRestore();
   }
@@ -639,4 +643,15 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
     "https://indiangarment.vercel.app/return-policy"
   );
+});
+
+test("renders /order-success directly without 404 or counting purchase when no real order exists", () => {
+  sessionStorage.removeItem("ig_last_confirmed_order_v1");
+  window.dataLayer = [];
+  window.history.pushState({}, "", "/order-success");
+
+  render(<App />);
+  expect(screen.getByRole("heading", { level: 3, name: "No Completed Order Found" })).toBeInTheDocument();
+  expect(screen.getByText(/No purchase was recorded/i)).toBeInTheDocument();
+  expect(window.dataLayer.filter((e) => e && e.event === "purchase")).toHaveLength(0);
 });
