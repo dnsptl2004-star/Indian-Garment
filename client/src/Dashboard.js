@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import "./Dashboard.css";
 import VisitShopPage from "./VisitShopPage";
 import ReturnPolicyPage from "./ReturnPolicyPage";
+import PrivacyPolicyPage from "./PrivacyPolicyPage";
 import ShootingShirtingSection from "./ShootingShirtingSection";
 import { FABRIC_LANGUAGE_STORAGE_KEY } from "./shootingShirtingContent";
 import {
@@ -211,6 +212,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
     if (path === "/visit-shop") return "visit-shop";
     if (path === "/return-policy") return "return-policy";
+    if (path === "/privacy-policy") return "privacy-policy";
     if (path === "/order-success") return "order-success";
     if (path === "/settings") return "settings";
     return "products";
@@ -283,11 +285,13 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             ? "/visit-shop"
             : nextTab === "return-policy"
               ? "/return-policy"
-              : nextTab === "order-success"
-                ? "/order-success"
-                : nextTab === "settings"
-                  ? "/settings"
-                  : "/";
+              : nextTab === "privacy-policy"
+                ? "/privacy-policy"
+                : nextTab === "order-success"
+                  ? "/order-success"
+                  : nextTab === "settings"
+                    ? "/settings"
+                    : "/";
         if (window.location.pathname !== targetPath) {
           window.history.pushState({ tab: nextTab }, "", targetPath);
         }
@@ -299,7 +303,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             el.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         }, 40);
-      } else if ((nextTab === "visit-shop" || nextTab === "return-policy" || nextTab === "order-success" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
+      } else if ((nextTab === "visit-shop" || nextTab === "return-policy" || nextTab === "privacy-policy" || nextTab === "order-success" || nextTab === "settings") && typeof window !== "undefined" && window.scrollTo) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
@@ -400,11 +404,13 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           ? "visit-shop"
           : cleanPath === "/return-policy"
             ? "return-policy"
-            : cleanPath === "/order-success"
-              ? "order-success"
-              : cleanPath === "/settings"
-                ? "settings"
-                : "products";
+            : cleanPath === "/privacy-policy"
+              ? "privacy-policy"
+              : cleanPath === "/order-success"
+                ? "order-success"
+                : cleanPath === "/settings"
+                  ? "settings"
+                  : "products";
       setActiveTab(next);
       setSelectedProduct(null);
       setShowShopInfoModal(false);
@@ -470,6 +476,11 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       nextTitle = "Return and Exchange Policy | Indian Garment Vadnagar";
       nextDescription =
         "No change-of-mind returns. 2-day exchange for size or fit (unused, unwashed, unaltered with tags and bill) or replacement/refund for damaged, defective or wrong items in Vadnagar 384355.";
+    } else if (activeTab === "privacy-policy") {
+      canonicalHref = `${PUBLIC_STORE_URL}/privacy-policy`;
+      nextTitle = "Privacy Policy | Indian Garment Vadnagar";
+      nextDescription =
+        "Privacy Policy for Indian Garment (Ramanlal Somachandas Patel, Indian Fashion) in Vadnagar 384355 covering account sign-in, orders, and visit requests.";
     } else if (activeTab === "order-success") {
       canonicalHref = `${PUBLIC_STORE_URL}/order-success`;
       nextTitle = "Order Confirmed | Indian Garment Vadnagar";
@@ -1688,6 +1699,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           />
         );
 
+      case "privacy-policy":
+        return (
+          <PrivacyPolicyPage
+            onBackToStore={() => navigateToTab("products")}
+            onVisitShop={() => openVisitShop()}
+            isNativeApp={isNativeApp}
+          />
+        );
+
       case "home":
       case "products":
         return (
@@ -2843,6 +2863,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 }}
               >
                 Return Policy
+              </a>
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToTab("privacy-policy");
+                }}
+              >
+                Privacy Policy
               </a>
               <button type="button" onClick={() => navigateToTab("cart")}>
                 Shopping Bag ({cartCount})

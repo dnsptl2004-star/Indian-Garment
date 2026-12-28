@@ -89,6 +89,7 @@ function buildSitemapXml(products, baseUrl = BASE_URL) {
     { loc: `${cleanBase}/`, changefreq: "daily", priority: "1.0" },
     { loc: `${cleanBase}/visit-shop`, changefreq: "weekly", priority: "0.8" },
     { loc: `${cleanBase}/return-policy`, changefreq: "monthly", priority: "0.6" },
+    { loc: `${cleanBase}/privacy-policy`, changefreq: "monthly", priority: "0.5" },
     ...products.map((p) => ({
       loc: `${cleanBase}/product/${encodeURIComponent(String(p._id))}`,
       changefreq: "weekly",
@@ -298,6 +299,16 @@ async function runBuildSeo({
     initialBodyHtml: `<main><nav><a href="/">Home</a> | <a href="/visit-shop">Visit Shop</a></nav><h1>Return and Exchange Policy</h1><p>We do not accept returns for change of mind.</p><p>Exchange for size or fit is available within 2 days of delivery. The item must be unused, unwashed and unaltered, with its tags and bill.</p><p>If you receive a damaged, defective or wrong item, contact us within 2 days of delivery. We will replace it, or refund you if a replacement is not available.</p><p>Delivery is available only in Vadnagar, pincode 384355.</p><p>To request an exchange or report a problem, call +918866398458 or visit our shop near Nagrik Bank, Mator Bajaar, Vadnagar 384355.</p></main>`,
   });
   fs.writeFileSync(path.join(buildDir, "return-policy.html"), returnPolicyHtml, "utf8");
+
+  // 4a. Write static pre-rendered /privacy-policy.html
+  const privacyPolicyHtml = buildSeoHtml(baseHtml, {
+    title: "Privacy Policy | Indian Garment Vadnagar",
+    description:
+      "Privacy Policy for Indian Garment (Ramanlal Somachandas Patel, Indian Fashion) in Vadnagar 384355 covering account sign-in, orders, and visit requests.",
+    canonicalUrl: `${BASE_URL}/privacy-policy`,
+    initialBodyHtml: `<main><nav><a href="/">Home</a> | <a href="/visit-shop">Visit Shop</a> | <a href="/return-policy">Return Policy</a></nav><h1>Privacy Policy</h1><p>Indian Garment collects customer name, email, phone number, and Vadnagar (384355) delivery address solely for account sign-in, order fulfillment, and shop visit scheduling. Contact +918866398458.</p></main>`,
+  });
+  fs.writeFileSync(path.join(buildDir, "privacy-policy.html"), privacyPolicyHtml, "utf8");
 
   // 4b. Write static shells for /order-success and /settings
   const orderSuccessHtml = buildSeoHtml(baseHtml, {

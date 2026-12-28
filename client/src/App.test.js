@@ -670,6 +670,7 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/</loc>");
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/visit-shop</loc>");
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/return-policy</loc>");
+  expect(xml).toContain("<loc>https://indiangarment.vercel.app/privacy-policy</loc>");
   expect(xml).toContain(`/product/${seedProducts[0]._id}</loc>`);
   expect(xml).not.toContain("?product=");
 
@@ -698,4 +699,14 @@ test("renders /order-success directly without 404 or counting purchase when no r
   expect(screen.getByRole("heading", { level: 3, name: "No Completed Order Found" })).toBeInTheDocument();
   expect(screen.getByText(/No purchase was recorded/i)).toBeInTheDocument();
   expect(window.dataLayer.filter((e) => e && e.event === "purchase")).toHaveLength(0);
+});
+
+test("renders public /privacy-policy directly without login and links from footer", () => {
+  window.history.pushState({}, "", "/privacy-policy");
+
+  render(<App />);
+  expect(screen.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeInTheDocument();
+  expect(screen.getByText(/Vadnagar \(384355\) delivery address/i)).toBeInTheDocument();
+  const footerPrivacyLink = screen.getByRole("link", { name: "Privacy Policy" });
+  expect(footerPrivacyLink).toHaveAttribute("href", "/privacy-policy");
 });
