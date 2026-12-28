@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+
 android {
     namespace = "com.IndianGarment.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -20,8 +26,26 @@ android {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
+    signingConfigs {
+        if (localProps.getProperty('IG_STORE_FILE')) {
+            customApp {
+                storeFile file(localProps.getProperty('IG_STORE_FILE'))
+                storePassword localProps.getProperty('IG_STORE_PASSWORD')
+                keyAlias localProps.getProperty('IG_KEY_ALIAS')
+                keyPassword localProps.getProperty('IG_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (signingConfigs.findByName('customApp') != null) {
+                signingConfig signingConfigs.customApp
+            }
+        }
         release {
+            if (signingConfigs.findByName('customApp') != null) {
+                signingConfig signingConfigs.customApp
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

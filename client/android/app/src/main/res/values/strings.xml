@@ -4,6 +4,6 @@
     <string name="title_activity_main">Indian Garment</string>
     <string name="package_name">com.IndianGarment.app</string>
     <string name="custom_url_scheme">com.IndianGarment.app</string>
-    <string name="google_web_client_id">280356490325-8630kbfkj1qp7bj5se21mg82at0nplc8.apps.googleusercontent.com</string>
-    <string name="google_android_client_id">280356490325-tsbr830ia25bjorkjbquhg97j4mhq7dt.apps.googleusercontent.com</string>
+    <string name="google_web_client_id">839050487318-5ahpfm81ufamc2vf1cm2gfe1pkfjtu3n.apps.googleusercontent.com</string>
+    <string name="google_android_client_id">839050487318-btejsrhs7usgj36mv4otvlf1fp0b6ar5.apps.googleusercontent.com</string>
 </resources>
