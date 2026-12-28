@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
-import Dashboard, { getProductSizes, getCartItemSizes, getProductImages } from "./Dashboard";
+import Dashboard, {
+  getProductSizes,
+  getCartItemSizes,
+  getProductImages,
+  trackPurchaseEvent,
+} from "./Dashboard";
 import VisitShopPage from "./VisitShopPage";
 import {
   authApi,
@@ -230,6 +235,7 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     "ig_cart_v1",
     JSON.stringify([{ ...sampleProduct, size: "M", availableSizes: ["M", "L"], quantity: 1 }])
   );
+  window.dataLayer = [];
   window.history.pushState({}, "", "/");
 
   try {
@@ -284,6 +290,7 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     expect(within(deliveryAlert).getByRole("button", { name: "Visit Shop" })).toBeInTheDocument();
 
     // Selecting saved address with 384355 enables Place Order and completes order
+    expect(window.dataLayer.filter((e) => e && e.event === "purchase")).toHaveLength(0);
     fireEvent.click(screen.getByText(/Aarav Vadnagar/i));
     expect(placeOrderBtn).toBeEnabled();
     fireEvent.click(placeOrderBtn);
@@ -291,6 +298,33 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
     await waitFor(() => {
       expect(screen.getByText(/Order Confirmed/i)).toBeInTheDocument();
     });
+    const purchaseEvents = window.dataLayer.filter((e) => e && e.event === "purchase");
+    expect(purchaseEvents).toHaveLength(1);
+    expect(purchaseEvents[0]).toEqual({
+      event: "purchase",
+      ecommerce: {
+        transaction_id: "6769abcd1234567890ef8888",
+        value: 1499,
+        currency: "INR",
+        items: [
+          expect.objectContaining({
+            item_id: "6769abcd1234567890ef1234",
+            item_name: "Royal Silk Kurta",
+            price: 1499,
+            quantity: 1,
+            item_variant: "M",
+          }),
+        ],
+      },
+    });
+    const serializedEvent = JSON.stringify(purchaseEvents[0]);
+    expect(serializedEvent).not.toContain("aarav@example.com");
+    expect(serializedEvent).not.toContain("9876543210");
+    expect(serializedEvent).not.toContain("Mator Bazar");
+
+    // Duplicate guard: same transaction_id will never fire a second time
+    const dedupSet = new Set(["6769abcd1234567890ef8888"]);
+    expect(trackPurchaseEvent({ _id: "6769abcd1234567890ef8888", totalAmount: 1499 }, [], dedupSet)).toBe(false);
     expect(postSpy).toHaveBeenCalledWith(
       "/checkout/create-order",
       expect.objectContaining({
@@ -529,6 +563,7 @@ test("renders public /return-policy directly without login and links from footer
     "ig_cart_v1",
     JSON.stringify([{ ...sampleProduct, size: "M", availableSizes: ["M", "L"], quantity: 1 }])
   );
+  window.dataLayer = [];
   window.history.pushState({}, "", "/");
 
   try {
@@ -561,4 +596,47 @@ test("renders public /return-policy directly without login and links from footer
     localStorage.removeItem("ig_cart_v1");
     getSpy.mockRestore();
   }
+});
+
+test("configures Google indexing files, single main domain canonicals, title, and ClothingStore schema", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const publicDir = path.resolve(__dirname, "..", "public");
+
+  expect(PUBLIC_STORE_URL).toBe("https://indiangarment.vercel.app");
+
+  const indexHtml = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+  expect(indexHtml).not.toMatch(/noindex/i);
+  expect(indexHtml).toContain(
+    "<title>Ramanlal Somachandas Patel, Indian Fashion | Men's Clothing Shop in Vadnagar</title>"
+  );
+  expect(indexHtml).toContain('<link rel="canonical" href="https://indiangarment.vercel.app/" />');
+  expect(indexHtml).toContain('"@type": "ClothingStore"');
+  expect(indexHtml).toContain('"name": "Ramanlal Somachandas Patel, Indian Fashion"');
+  expect(indexHtml).toContain('"+918866398458"');
+  expect(indexHtml).toContain('"postalCode": "384355"');
+
+  const robotsTxt = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
+  expect(robotsTxt).toContain("User-agent: *");
+  expect(robotsTxt).toContain("Allow: /");
+  expect(robotsTxt).not.toMatch(/Disallow:\s*\//i);
+  expect(robotsTxt).toContain("Sitemap: https://indiangarment.vercel.app/sitemap.xml");
+
+  const sitemapXml = fs.readFileSync(path.join(publicDir, "sitemap.xml"), "utf8");
+  expect(sitemapXml).toContain("<loc>https://indiangarment.vercel.app/</loc>");
+  expect(sitemapXml).toContain("<loc>https://indiangarment.vercel.app/visit-shop</loc>");
+  expect(sitemapXml).toContain("<loc>https://indiangarment.vercel.app/return-policy</loc>");
+
+  window.history.pushState({}, "", "/visit-shop");
+  const { unmount } = render(<App />);
+  expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+    "https://indiangarment.vercel.app/visit-shop"
+  );
+  unmount();
+
+  window.history.pushState({}, "", "/return-policy");
+  render(<App />);
+  expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+    "https://indiangarment.vercel.app/return-policy"
+  );
 });

@@ -20,6 +20,7 @@ import {
 } from "./shopConfig";
 import {
   API_BASE,
+  PUBLIC_STORE_URL,
   authApi,
   fetchOrders as fetchOrdersApi,
   FALLBACK_GARMENT_IMAGE,
@@ -101,6 +102,49 @@ export const getProductImages = (product) => {
   return list.length > 0 ? list : [product.img || FALLBACK_GARMENT_IMAGE];
 };
 
+export const trackPurchaseEvent = (confirmedOrder, fallbackItems = [], trackedOrderIds = null) => {
+  if (typeof window === "undefined") return false;
+  const orderObj = confirmedOrder?.order || confirmedOrder;
+  const transactionId = String(orderObj?._id || orderObj?.id || confirmedOrder?._id || "").trim();
+  if (!transactionId) return false;
+  if (trackedOrderIds && trackedOrderIds.has(transactionId)) return false;
+  if (trackedOrderIds) trackedOrderIds.add(transactionId);
+
+  const sourceItems =
+    Array.isArray(orderObj?.items) && orderObj.items.length > 0
+      ? orderObj.items
+      : Array.isArray(fallbackItems)
+        ? fallbackItems
+        : [];
+
+  const items = sourceItems.map((item) => {
+    const itemId = String(item?.product?._id || item?.product || item?._id || "").trim();
+    const mapped = {
+      ...(itemId ? { item_id: itemId } : {}),
+      item_name: String(item?.name || "Garment"),
+      price: Number(item?.price || 0),
+      quantity: Number(item?.quantity || 1),
+    };
+    if (item?.category) mapped.item_category = String(item.category);
+    if (item?.size) mapped.item_variant = String(item.size);
+    return mapped;
+  });
+
+  const value = Number(orderObj?.totalAmount ?? confirmedOrder?.totalAmount ?? 0);
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push({ ecommerce: null });
+  window.dataLayer.push({
+    event: "purchase",
+    ecommerce: {
+      transaction_id: transactionId,
+      value: Number.isFinite(value) ? value : 0,
+      currency: "INR",
+      items,
+    },
+  });
+  return true;
+};
+
 const readStoredJson = (key, fallback) => {
   try {
     const raw = localStorage.getItem(key);
@@ -143,6 +187,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const isFetchingProductsRef = React.useRef(false);
   const pendingSharedProductIdRef = React.useRef(extractSharedProductId());
   const sharedFetchAttemptedRef = React.useRef("");
+  const trackedPurchaseIdsRef = React.useRef(new Set());
   const [message, setMessage] = useState("");
   const [copiedShareId, setCopiedShareId] = useState("");
   const [showShopInfoModal, setShowShopInfoModal] = useState(false);
@@ -377,6 +422,39 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const handleCall = () => {
     window.location.href = `tel:+91${SUPPORT_NUMBER}`;
   };
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const baseCanonicalTitle =
+      "Ramanlal Somachandas Patel, Indian Fashion | Men's Clothing Shop in Vadnagar";
+
+    let canonicalHref = `${PUBLIC_STORE_URL}/`;
+    let nextTitle = baseCanonicalTitle;
+
+    if (selectedProduct && (selectedProduct._id || selectedProduct.id)) {
+      const pid = encodeURIComponent(String(selectedProduct._id || selectedProduct.id));
+      canonicalHref = `${PUBLIC_STORE_URL}/?product=${pid}`;
+      nextTitle = `${selectedProduct.name} | Indian Garment Vadnagar`;
+    } else if (activeTab === "visit-shop") {
+      canonicalHref = `${PUBLIC_STORE_URL}/visit-shop`;
+      nextTitle = "Visit Our Shop in Vadnagar | Ramanlal Somachandas Patel, Indian Fashion";
+    } else if (activeTab === "return-policy") {
+      canonicalHref = `${PUBLIC_STORE_URL}/return-policy`;
+      nextTitle = "Return and Exchange Policy | Indian Garment Vadnagar";
+    } else if (activeTab === "settings") {
+      canonicalHref = `${PUBLIC_STORE_URL}/settings`;
+      nextTitle = "Settings | Indian Garment Vadnagar";
+    }
+
+    document.title = nextTitle;
+    let canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement("link");
+      canonicalLink.setAttribute("rel", "canonical");
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute("href", canonicalHref);
+  }, [activeTab, selectedProduct]);
 
   const handleWhatsApp = (garmentName = "") => {
     const text = encodeURIComponent(
@@ -988,6 +1066,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           .catch(() => {});
       }
 
+      trackPurchaseEvent(res.data, orderPayload.items, trackedPurchaseIdsRef.current);
       setCreatedOrder(res.data);
       setCart([]);
       setCheckoutStep(3);

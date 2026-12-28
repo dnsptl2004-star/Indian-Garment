@@ -19,7 +19,7 @@ const getBaseUrl = () => {
 export const API_BASE = getBaseUrl();
 export const API = `${API_BASE}/api`;
 export const PUBLIC_STORE_URL = (
-  process.env.REACT_APP_PUBLIC_URL || "https://client-ruddy-rho.vercel.app"
+  process.env.REACT_APP_PUBLIC_URL || "https://indiangarment.vercel.app"
 ).replace(/\/+$/, "");
 
 export const getPublicStoreOrigin = () => {

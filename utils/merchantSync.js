@@ -29,7 +29,7 @@ export function resolveMerchantConfig(env = process.env) {
     env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH || env.GOOGLE_APPLICATION_CREDENTIALS || ""
   ).trim();
   const storeBaseUrl = String(
-    env.STORE_BASE_URL || "https://client-ruddy-rho.vercel.app"
+    env.STORE_BASE_URL || "https://indiangarment.vercel.app"
   )
     .trim()
     .replace(/\/+$/, "");

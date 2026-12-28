@@ -28,6 +28,6 @@ jobs:
           GOOGLE_MERCHANT_ID: ${{ secrets.GOOGLE_MERCHANT_ID }}
           GOOGLE_MERCHANT_DATA_SOURCE_ID: ${{ secrets.GOOGLE_MERCHANT_DATA_SOURCE_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-          STORE_BASE_URL: ${{ vars.STORE_BASE_URL || 'https://client-ruddy-rho.vercel.app' }}
+          STORE_BASE_URL: ${{ vars.STORE_BASE_URL || 'https://indiangarment.vercel.app' }}
           BACKEND_PUBLIC_URL: ${{ vars.BACKEND_PUBLIC_URL || 'https://indian-garment-5dyf.onrender.com' }}
         run: node scripts/sync-products.mjs
