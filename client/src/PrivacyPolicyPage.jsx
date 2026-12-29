@@ -1,5 +1,5 @@
 import React from "react";
-import { SHOP_NAME, SHOP_ADDRESS_EN, SHOP_PHONE, getShopDirectionsUrl } from "./shopConfig";
+import { SHOP_NAME, SHOP_FULL_NAME, SHOP_ADDRESS_EN, SHOP_PHONE, getShopDirectionsUrl } from "./shopConfig";
 
 function PrivacyPolicyPage({ onBackToStore, onVisitShop, isNativeApp = false }) {
   const cleanPhoneHref = `tel:${SHOP_PHONE.replace(/[^+\d]/g, "")}`;
@@ -25,7 +25,7 @@ function PrivacyPolicyPage({ onBackToStore, onVisitShop, isNativeApp = false }) 
         <div className="return-policy-points">
           <p className="return-policy-item">
             <strong>1. Information We Collect:</strong> When you sign in, place an online order, or
-            submit a shop visit request with {SHOP_NAME} (Ramanlal Somachandas Patel, Indian Fashion),
+            submit a shop visit request with {SHOP_FULL_NAME},
             we collect your name, email address, phone number, and Vadnagar (384355) delivery address.
             If you use Google Sign-In, we receive your basic Google profile name, email address, and
             profile photo to authenticate your account.

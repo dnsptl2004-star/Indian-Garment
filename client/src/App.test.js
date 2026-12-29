@@ -33,9 +33,9 @@ beforeAll(() => {
   }
 });
 
-test("renders Indian Garment storefront brand and navigation", () => {
+test("renders Indian Fashion storefront brand and navigation", () => {
   render(<App />);
-  expect(screen.getByRole("heading", { level: 1, name: /Indian Garment/i })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: /Indian Fashion/i })).toBeInTheDocument();
   expect(screen.getByLabelText(/Shopping Bag/i)).toBeInTheDocument();
   expect(screen.getByText(/Sign In/i)).toBeInTheDocument();
 });
@@ -121,10 +121,11 @@ test("renders shopping choice cards, /visit-shop page without placeholders, and 
     "href",
     expect.stringContaining("https://www.google.com/maps/search/?api=1&query=")
   );
-  expect(screen.getByTitle(/Indian Garment Store Location/i)).toBeInTheDocument();
+  expect(screen.getByTitle(/Indian Fashion Store Location/i)).toBeInTheDocument();
   expect(screen.getAllByText(/Vadnagar, Gujarat - 384355/i).length).toBeGreaterThanOrEqual(1);
   expect(screen.getAllByText(/વડનગર, ગુજરાત - ૩૮૪૩૫૫/).length).toBeGreaterThanOrEqual(1);
-  // Placeholder opening hours stay hidden
+  expect(screen.getAllByText(/Monday to Saturday: 9:00 AM to 7:30 PM/i).length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText(/Sunday: Closed/i).length).toBeGreaterThanOrEqual(1);
   expect(screen.queryByText(/PLACEHOLDER_/i)).not.toBeInTheDocument();
 });
 
@@ -299,7 +300,7 @@ test("displays Vadnagar (384355) delivery notice, checks product delivery pincod
       expect(window.location.pathname).toBe("/order-success");
     });
     expect(screen.getByText(/Order Confirmed/i)).toBeInTheDocument();
-    expect(screen.getByText(/Thank you for shopping with Indian Garment/i)).toBeInTheDocument();
+    expect(screen.getByText(/Thank you for shopping with Ramanlal Somachandas Patel, Indian Fashion/i)).toBeInTheDocument();
     expect(screen.getByText(/6769abcd1234567890ef8888/)).toBeInTheDocument();
     const purchaseEvents = window.dataLayer.filter((e) => e && e.event === "purchase");
     expect(purchaseEvents).toHaveLength(1);
@@ -360,7 +361,7 @@ test("supports new menswear categories in cotton/linen, clickable logo shop moda
   }
 
   // Click brand logo -> opens Shop Logo & Details modal
-  fireEvent.click(screen.getByLabelText(/Open Indian Garment shop logo and details/i));
+  fireEvent.click(screen.getByLabelText(/Open Indian Fashion shop logo and details/i));
   const shopModal = screen.getByRole("dialog", { name: /Shop Logo and Details/i });
   expect(within(shopModal).getByAltText(/Ramanlal Somachandas Patel/i)).toBeInTheDocument();
   expect(within(shopModal).getByText(/Vadnagar, Gujarat - 384355/i)).toBeInTheDocument();
@@ -639,6 +640,9 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(indexHtml).toContain('"name": "Ramanlal Somachandas Patel, Indian Fashion"');
   expect(indexHtml).toContain('"+918866398458"');
   expect(indexHtml).toContain('"postalCode": "384355"');
+  expect(indexHtml).toContain('"openingHoursSpecification"');
+  expect(indexHtml).toContain('"opens": "09:00"');
+  expect(indexHtml).toContain('"closes": "19:30"');
 
   const robotsTxt = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
   expect(robotsTxt).toContain("User-agent: *");
@@ -659,7 +663,7 @@ test("configures Google indexing files, single main domain canonicals, title, an
   );
   // eslint-disable-next-line testing-library/no-node-access
   expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toMatch(
-    /Visit Indian Garment near Nagrik Bank/i
+    /Visit Indian Fashion near Nagrik Bank/i
   );
   unmount();
 
@@ -709,13 +713,13 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
   const baseHtml = fs.readFileSync(path.resolve(__dirname, "..", "public", "index.html"), "utf8");
   const sample = seedProducts[0];
   const productHtml = buildSeoHtml(baseHtml, {
-    title: `${sample.name} | Indian Garment Vadnagar`,
+    title: `${sample.name} | Indian Fashion Vadnagar`,
     description: buildProductMetaDescription(sample),
     canonicalUrl: `https://indiangarment.vercel.app/product/${sample._id}`,
     initialBodyHtml: `<main><h1>${sample.name}</h1><p>₹${sample.price}</p></main>`,
   });
-  expect(productHtml).toContain("<title>Shirt &amp; Pant cloth material | Indian Garment Vadnagar</title>");
-  expect(productHtml).toContain('<meta property="og:title" content="Shirt &amp; Pant cloth material | Indian Garment Vadnagar" />');
+  expect(productHtml).toContain("<title>Shirt &amp; Pant cloth material | Indian Fashion Vadnagar</title>");
+  expect(productHtml).toContain('<meta property="og:title" content="Shirt &amp; Pant cloth material | Indian Fashion Vadnagar" />');
   expect(productHtml).toContain(
     `<link rel="canonical" href="https://indiangarment.vercel.app/product/${sample._id}" />`
   );

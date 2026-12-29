@@ -40,7 +40,7 @@ class ErrorBoundary extends Component {
       return (
         <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "24px", background: "#faf9f6", textAlign: "center" }}>
           <div style={{ maxWidth: "420px", background: "#fff", padding: "32px 24px", borderRadius: "10px", border: "1px solid #e7e5e4" }}>
-            <h2 style={{ fontFamily: "Playfair Display, Georgia, serif", margin: "0 0 10px" }}>Indian Garment</h2>
+            <h2 style={{ fontFamily: "Playfair Display, Georgia, serif", margin: "0 0 10px" }}>Indian Fashion</h2>
             <p style={{ color: "#57534e", margin: "0 0 18px", fontSize: "0.92rem" }}>
               Something interrupted your session. Please reload to continue shopping seamlessly.
             </p>
@@ -464,7 +464,7 @@ function AppContent() {
             <div className="auth-footer">
               {authMode === "login" ? (
                 <p>
-                  Don't have an Indian Garment account?{" "}
+                  Don't have an Indian Fashion account?{" "}
                   <button
                     className="link-btn"
                     onClick={() => {

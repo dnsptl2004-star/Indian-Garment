@@ -7,6 +7,7 @@ import ShootingShirtingSection from "./ShootingShirtingSection";
 import { FABRIC_LANGUAGE_STORAGE_KEY } from "./shootingShirtingContent";
 import {
   SHOP_NAME,
+  SHOP_FULL_NAME,
   SHOP_ADDRESS,
   SHOP_ADDRESS_EN,
   SHOP_ADDRESS_GU,
@@ -468,11 +469,11 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
     const buildBoundedProductTitle = (rawName) => {
       const cleanName = String(rawName || "Garment").trim();
-      const longTitle = `${cleanName} | Indian Garment Vadnagar`;
+      const longTitle = `${cleanName} | Indian Fashion Vadnagar`;
       if (longTitle.length < 60) return longTitle;
-      const shortTitle = `${cleanName} | Indian Garment`;
+      const shortTitle = `${cleanName} | Indian Fashion`;
       if (shortTitle.length < 60) return shortTitle;
-      return `${cleanName.slice(0, 39).trimEnd()}... | Indian Garment`;
+      return `${cleanName.slice(0, 39).trimEnd()}... | Indian Fashion`;
     };
 
     let canonicalHref = `${PUBLIC_STORE_URL}/`;
@@ -496,27 +497,27 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       canonicalHref = `${PUBLIC_STORE_URL}/visit-shop`;
       nextTitle = "Visit Our Shop in Vadnagar | Indian Fashion";
       nextDescription =
-        "Visit Indian Garment near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.";
+        "Visit Indian Fashion near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.";
     } else if (activeTab === "return-policy") {
       canonicalHref = `${PUBLIC_STORE_URL}/return-policy`;
-      nextTitle = "Return and Exchange Policy | Indian Garment Vadnagar";
+      nextTitle = "Return and Exchange Policy | Indian Fashion Vadnagar";
       nextDescription =
         "No change-of-mind returns. 2-day exchange for size or fit with tags and bill, or replacement/refund for damaged, defective or wrong items in Vadnagar.";
     } else if (activeTab === "privacy-policy") {
       canonicalHref = `${PUBLIC_STORE_URL}/privacy-policy`;
-      nextTitle = "Privacy Policy | Indian Garment Vadnagar";
+      nextTitle = "Privacy Policy | Indian Fashion Vadnagar";
       nextDescription =
-        "Privacy Policy for Indian Garment (Ramanlal Somachandas Patel, Indian Fashion) in Vadnagar 384355 covering account sign-in, orders, and visit requests.";
+        "Privacy Policy for Ramanlal Somachandas Patel, Indian Fashion in Vadnagar 384355 covering account sign-in, orders, and visit requests.";
     } else if (activeTab === "order-success") {
       canonicalHref = `${PUBLIC_STORE_URL}/order-success`;
-      nextTitle = "Order Confirmed | Indian Garment Vadnagar";
+      nextTitle = "Order Confirmed | Indian Fashion Vadnagar";
       nextDescription =
-        "Order confirmation for your purchase at Indian Garment (Ramanlal Somachandas Patel, Indian Fashion), Mator Bazar, Vadnagar 384355.";
+        "Order confirmation for your recent online purchase at Ramanlal Somachandas Patel, Indian Fashion, Mator Bazar, Vadnagar 384355.";
     } else if (activeTab === "settings") {
       canonicalHref = `${PUBLIC_STORE_URL}/settings`;
-      nextTitle = "Settings | Indian Garment Vadnagar";
+      nextTitle = "Settings | Indian Fashion Vadnagar";
       nextDescription =
-        "Manage your Indian Garment account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.";
+        "Manage your Indian Fashion account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.";
     }
 
     document.title = nextTitle;
@@ -546,7 +547,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
   const handleWhatsApp = (garmentName = "") => {
     const text = encodeURIComponent(
-      `Hello Indian Garment! I would like assistance with ${garmentName ? `"${garmentName}"` : "your menswear collection"}.`
+      `Hello Indian Fashion! I would like assistance with ${garmentName ? `"${garmentName}"` : "your menswear collection"}.`
     );
     window.open(`https://wa.me/91${SUPPORT_NUMBER}?text=${text}`, "_blank");
   };
@@ -1644,7 +1645,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         <div className="order-confirmed-card">
           <h3>Order Confirmed</h3>
           <p>
-            Thank you for shopping with Indian Garment. Your order has been placed successfully.
+            Thank you for shopping with {SHOP_FULL_NAME}. Your order has been placed successfully.
           </p>
           <div className="receipt-box">
             <div><b>Order ID:</b> {orderIdDisplay}</div>
@@ -1769,7 +1770,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         return (
           <>
             {/* Editorial Hero Banner */}
-            <section className="store-hero-banner" aria-label="Indian Garment Collection">
+            <section className="store-hero-banner" aria-label="Indian Fashion Collection">
               <div className="hero-inner">
                 <span className="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>
                 <h2 className="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>
@@ -2648,7 +2649,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           <button
             type="button"
             className="brand-logo"
-            aria-label="Open Indian Garment shop logo and details"
+            aria-label="Open Indian Fashion shop logo and details"
             title="Click to view Shop Logo & Store Details"
             onClick={() => setShowShopInfoModal(true)}
           >
@@ -2658,7 +2659,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               className="brand-logo-img"
             />
             <div className="brand-text-wrap">
-              <h1>INDIAN GARMENT</h1>
+              <h1>INDIAN FASHION</h1>
               <span>AUTHENTIC ETHNIC & MODERN MENSWEAR</span>
             </div>
           </button>
@@ -2806,7 +2807,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 />
               </div>
               <span className="visit-eyebrow">Official Storefront Identity</span>
-              <h2>{SHOP_NAME} — Ramanlal Somachandas Patel</h2>
+              <h2>{SHOP_FULL_NAME}</h2>
               <p className="shop-info-tagline">
                 Authentic Ethnic &amp; Modern Menswear • Pure Cotton &amp; Linen Specialists
               </p>
@@ -2886,7 +2887,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         <div className="footer-inner">
           <div className="footer-col">
             <h4>{SHOP_NAME}</h4>
-            <p>Authentic ethnic &amp; modern menswear crafted for comfort and timeless style.</p>
+            <p>{SHOP_FULL_NAME} — Authentic ethnic &amp; modern menswear crafted for comfort and timeless style.</p>
             <p className="footer-delivery-note">{DELIVERY_AVAILABILITY_NOTE}</p>
           </div>
           <div className="footer-col">

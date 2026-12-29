@@ -88,7 +88,7 @@ function ShootingShirtingSection({
                 src={`${publicBase}/catalog-img/shooting-fabrics.jpg`}
                 alt={t.primaryImageAlt}
                 onError={handleImageFallback}
-                loading="lazy"
+                loading="eager"
                 decoding="async"
               />
               <span className="ss-price-ribbon">{t.priceBadge}</span>

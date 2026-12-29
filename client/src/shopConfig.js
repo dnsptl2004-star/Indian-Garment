@@ -1,4 +1,5 @@
-export const SHOP_NAME = "Indian Garment";
+export const SHOP_NAME = "Indian Fashion";
+export const SHOP_FULL_NAME = "Ramanlal Somachandas Patel, Indian Fashion";
 export const SHOP_ADDRESS_EN =
   "Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat - 384355";
 export const SHOP_ADDRESS_GU =
@@ -6,7 +7,7 @@ export const SHOP_ADDRESS_GU =
 export const SHOP_ADDRESS = `${SHOP_ADDRESS_EN}\n${SHOP_ADDRESS_GU}`;
 export const SHOP_PHONE = "+918866398458";
 export const WHATSAPP_NUMBER = "918866398458";
-export const SHOP_HOURS = "PLACEHOLDER_SHOP_HOURS";
+export const SHOP_HOURS = "Monday to Saturday: 9:00 AM to 7:30 PM | Sunday: Closed";
 export const DELIVERY_PINCODES = ["384355"];
 export const DELIVERY_RESTRICTION_MESSAGE =
   "Sorry, we currently deliver only in Vadnagar (384355). You're welcome to visit our shop.";

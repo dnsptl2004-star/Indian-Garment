@@ -157,11 +157,11 @@ function buildFactualProductDescription(product) {
 
 function buildProductTitle(product) {
   const cleanName = String(product?.name || "Garment").trim();
-  const longTitle = `${cleanName} | Indian Garment Vadnagar`;
+  const longTitle = `${cleanName} | Indian Fashion Vadnagar`;
   if (longTitle.length < 60) return longTitle;
-  const shortTitle = `${cleanName} | Indian Garment`;
+  const shortTitle = `${cleanName} | Indian Fashion`;
   if (shortTitle.length < 60) return shortTitle;
-  return `${cleanName.slice(0, 39).trimEnd()}... | Indian Garment`;
+  return `${cleanName.slice(0, 39).trimEnd()}... | Indian Fashion`;
 }
 
 function buildProductMetaDescription(product) {
@@ -334,7 +334,7 @@ function wrapStorefrontShell(innerHtml) {
   return (
     `<header class="site-header"><div class="header-inner">` +
     `<a href="/" class="brand-logo"><img src="/brand-logo.png" alt="Ramanlal Somachandas Patel - Indian Fashion" class="brand-logo-img"/>` +
-    `<div class="brand-text-wrap"><h1>INDIAN GARMENT</h1><span>AUTHENTIC ETHNIC &amp; MODERN MENSWEAR</span></div></a>` +
+    `<div class="brand-text-wrap"><h1>INDIAN FASHION</h1><span>AUTHENTIC ETHNIC &amp; MODERN MENSWEAR</span></div></a>` +
     `<nav class="main-nav"><ul>` +
     `<li><a href="/">Buy Online</a></li>` +
     `<li><a href="/visit-shop">Visit Shop</a></li>` +
@@ -371,7 +371,7 @@ function buildHomeInitialBody(products) {
     .join("");
 
   return wrapStorefrontShell(
-    `<section class="store-hero-banner" aria-label="Indian Garment Collection"><div class="hero-inner">` +
+    `<section class="store-hero-banner" aria-label="Indian Fashion Collection"><div class="hero-inner">` +
     `<span class="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>` +
     `<h2 class="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>` +
     `<p class="hero-subtitle">Explore pure handloom kurtas, tailored cord sets, and contemporary shirts — crafted for timeless comfort and everyday elegance. Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar 384355 • +918866398458.</p>` +
@@ -512,18 +512,18 @@ async function runBuildSeo({
   const visitHtml = buildSeoHtml(baseHtml, {
     title: "Visit Our Shop in Vadnagar | Indian Fashion",
     description:
-      "Visit Indian Garment near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.",
+      "Visit Indian Fashion near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.",
     canonicalUrl: `${BASE_URL}/visit-shop`,
     catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
-      `<section class="visit-shop-page"><article class="visit-info-card"><h2>Visit Indian Garment in Vadnagar</h2><p><strong>Business Name:</strong> Ramanlal Somachandas Patel, Indian Fashion (Indian Garment)</p><p><strong>Address:</strong> Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat 384355</p><p><strong>Phone / WhatsApp:</strong> +918866398458</p></article></section>`
+      `<section class="visit-shop-page"><article class="visit-info-card"><h2>Visit Indian Fashion in Vadnagar</h2><p><strong>Business Name:</strong> Ramanlal Somachandas Patel, Indian Fashion</p><p><strong>Address:</strong> Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat 384355</p><p><strong>Opening Hours:</strong> Monday to Saturday: 9:00 AM to 7:30 PM | Sunday: Closed</p><p><strong>Phone / WhatsApp:</strong> +918866398458</p></article></section>`
     ),
   });
   fs.writeFileSync(path.join(buildDir, "visit-shop.html"), visitHtml, "utf8");
 
   // 4. Write static pre-rendered /return-policy.html
   const returnPolicyHtml = buildSeoHtml(baseHtml, {
-    title: "Return and Exchange Policy | Indian Garment Vadnagar",
+    title: "Return and Exchange Policy | Indian Fashion Vadnagar",
     description:
       "No change-of-mind returns. 2-day exchange for size or fit with tags and bill, or replacement/refund for damaged, defective or wrong items in Vadnagar.",
     canonicalUrl: `${BASE_URL}/return-policy`,
@@ -536,34 +536,34 @@ async function runBuildSeo({
 
   // 4a. Write static pre-rendered /privacy-policy.html
   const privacyPolicyHtml = buildSeoHtml(baseHtml, {
-    title: "Privacy Policy | Indian Garment Vadnagar",
+    title: "Privacy Policy | Indian Fashion Vadnagar",
     description:
-      "Privacy Policy for Indian Garment (Ramanlal Somachandas Patel, Indian Fashion) in Vadnagar 384355 covering account sign-in, orders, and visit requests.",
+      "Privacy Policy for Ramanlal Somachandas Patel, Indian Fashion in Vadnagar 384355 covering account sign-in, orders, and visit requests.",
     canonicalUrl: `${BASE_URL}/privacy-policy`,
     catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
-      `<section class="visit-shop-page return-policy-page"><article class="visit-info-card return-policy-card"><h2>Privacy Policy</h2><p>Indian Garment collects customer name, email, phone number, and Vadnagar (384355) delivery address solely for account sign-in, order fulfillment, and shop visit scheduling. Contact +918866398458.</p></article></section>`
+      `<section class="visit-shop-page return-policy-page"><article class="visit-info-card return-policy-card"><h2>Privacy Policy</h2><p>Ramanlal Somachandas Patel, Indian Fashion collects customer name, email, phone number, and Vadnagar (384355) delivery address solely for account sign-in, order fulfillment, and shop visit scheduling. Contact +918866398458.</p></article></section>`
     ),
   });
   fs.writeFileSync(path.join(buildDir, "privacy-policy.html"), privacyPolicyHtml, "utf8");
 
   // 4b. Write static shells for /order-success and /settings
   const orderSuccessHtml = buildSeoHtml(baseHtml, {
-    title: "Order Confirmed | Indian Garment Vadnagar",
+    title: "Order Confirmed | Indian Fashion Vadnagar",
     description:
-      "Order confirmation for your purchase at Indian Garment (Ramanlal Somachandas Patel, Indian Fashion), Mator Bazar, Vadnagar 384355.",
+      "Order confirmation for your recent online purchase at Ramanlal Somachandas Patel, Indian Fashion, Mator Bazar, Vadnagar 384355.",
     canonicalUrl: `${BASE_URL}/order-success`,
     catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
-      `<section class="visit-shop-page"><article class="visit-info-card"><h2>Order Confirmation</h2><p>Confirmed orders are displayed after checkout completion.</p></article></section>`
+      `<section class="visit-shop-page"><article class="visit-info-card"><h2>Order Confirmation</h2><p>Confirmed orders at Ramanlal Somachandas Patel, Indian Fashion are displayed after checkout completion.</p></article></section>`
     ),
   });
   fs.writeFileSync(path.join(buildDir, "order-success.html"), orderSuccessHtml, "utf8");
 
   const settingsHtml = buildSeoHtml(baseHtml, {
-    title: "Settings | Indian Garment Vadnagar",
+    title: "Settings | Indian Fashion Vadnagar",
     description:
-      "Manage your Indian Garment account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.",
+      "Manage your Indian Fashion account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.",
     canonicalUrl: `${BASE_URL}/settings`,
     catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(

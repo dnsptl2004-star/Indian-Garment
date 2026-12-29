@@ -98,15 +98,15 @@ export const copyTextToClipboard = async (text) => {
 
 export const shareProductLink = async (product = {}) => {
   const url = buildProductShareUrl(product);
-  const title = product?.name || "Indian Garment";
+  const title = product?.name || "Indian Fashion";
   const priceNum =
     product?.price !== undefined && product?.price !== null && product?.price !== ""
       ? Number(product.price)
       : null;
   const text =
     Number.isFinite(priceNum) && priceNum > 0
-      ? `${title} (₹${priceNum.toLocaleString("en-IN")}) — Indian Garment`
-      : `${title} — Indian Garment`;
+      ? `${title} (₹${priceNum.toLocaleString("en-IN")}) — Indian Fashion`
+      : `${title} — Indian Fashion`;
 
   if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
@@ -185,13 +185,13 @@ export const buildOrderWhatsAppUrl = (order = {}, targetPhone = "", role = "admi
   const lines =
     role === "client"
       ? [
-          `Namaste ${addr.fullName || order?.user?.name || "Customer"}, update for your Indian Garment Order #${ref}:`,
+          `Namaste ${addr.fullName || order?.user?.name || "Customer"}, update for your Indian Fashion Order #${ref}:`,
           `Status: ${String(order?.orderStatus || "pending").toUpperCase()}`,
           itemsText,
           `Total (COD): ₹${total}`,
         ]
       : [
-          `New Indian Garment Order #${ref}`,
+          `New Indian Fashion Order #${ref}`,
           `Customer: ${addr.fullName || order?.user?.name || "Customer"} (${addr.phone || "-"})`,
           itemsText,
           `Total (COD): ₹${total}`,
