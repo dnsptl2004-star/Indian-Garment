@@ -203,8 +203,8 @@ const ProductCard = React.memo(function ProductCard({
           src={cardImgSrc}
           alt={`${product.name}${product.fabric ? ` (${product.fabric})` : ""} — ${product.category || "Menswear"}`}
           onError={onImgError}
-          loading={idx < 4 ? "eager" : "lazy"}
-          fetchpriority={idx < 4 ? "high" : "auto"}
+          loading={idx < 2 ? "eager" : "lazy"}
+          fetchpriority={idx < 2 ? "high" : "auto"}
           decoding="async"
         />
 
@@ -368,7 +368,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const [fabricFilter, setFabricFilter] = useState("all");
   const [priceFilter, setPriceFilter] = useState("all");
   const [sortBy, setSortBy] = useState("featured");
-  const [visibleCatalogCount, setVisibleCatalogCount] = useState(24);
+  const [visibleCatalogCount, setVisibleCatalogCount] = useState(() =>
+    typeof window !== "undefined" && window.innerWidth <= 640 ? 12 : 24
+  );
   const [inStockOnly, setInStockOnly] = useState(false);
   const [wishlistOnly, setWishlistOnly] = useState(false);
   const [wishlist, setWishlist] = useState(() => {

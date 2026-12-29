@@ -386,11 +386,9 @@ function buildHomeInitialBody(products) {
         ? `${rawImgUrl}${rawImgUrl.includes("?") ? "&" : "?"}w=480`
         : rawImgUrl;
       const imgUrl = escapeHtml(cardImgUrl);
-      const loadingAttr = idx < 4 ? "eager" : "lazy";
-      const priorityAttr = idx < 4 ? ' fetchpriority="high"' : "";
       return (
         `<article class="product-card">` +
-        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" loading="${loadingAttr}"${priorityAttr} decoding="async"/></a></div>` +
+        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" loading="lazy" decoding="async"/></a></div>` +
         `<div class="product-info">` +
         `<h3 class="product-title"><a href="/product/${id}">${name}</a></h3>` +
         `<div class="product-price-row"><span class="price">₹${price}</span>${mrp}</div>` +

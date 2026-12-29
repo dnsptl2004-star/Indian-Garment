@@ -187,7 +187,7 @@ const getImageVariant = async (baseEntry, cacheKey, width, preferAvif) => {
       pipeline = pipeline.resize({ width, withoutEnlargement: true });
     }
     const outBuffer = preferAvif
-      ? await pipeline.avif({ quality: 52, effort: 4 }).toBuffer()
+      ? await pipeline.avif({ quality: 52, effort: 1 }).toBuffer()
       : await pipeline.webp({ quality: width <= 480 ? 78 : 80 }).toBuffer();
     const outMime = preferAvif ? "image/avif" : "image/webp";
     const etag = `"${crypto.createHash("sha1").update(outBuffer).digest("hex")}"`;
