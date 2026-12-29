@@ -29,6 +29,7 @@ import {
   syncAllProductsToMerchant,
   syncProductToMerchant,
 } from "./utils/merchantSync.js";
+import { scheduleVercelDeployRebuild } from "./utils/vercelDeployHook.js";
 import {
   DELIVERY_PINCODES,
   DELIVERY_RESTRICTION_MESSAGE,
@@ -960,6 +961,7 @@ app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
     invalidateCache("admin-summary");
     const responseDoc = formatProductForResponse(product.toObject(), getRequestBaseUrl(req));
     triggerMerchantProductSync(product, "create");
+    scheduleVercelDeployRebuild("product-create");
     res.status(201).json(responseDoc);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1010,6 +1012,7 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
     invalidateCache("admin-summary");
     const responseDoc = formatProductForResponse(product, getRequestBaseUrl(req));
     triggerMerchantProductSync(product, "update");
+    scheduleVercelDeployRebuild("product-update");
     res.json(responseDoc);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1023,7 +1026,10 @@ app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
     invalidateCache("products");
     invalidateCache("admin-products");
     invalidateCache("admin-summary");
-    if (deleted) triggerMerchantProductDelete(deleted);
+    if (deleted) {
+      triggerMerchantProductDelete(deleted);
+      scheduleVercelDeployRebuild("product-delete");
+    }
     res.json({ message: "Product deleted" });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1470,6 +1476,10 @@ app.delete("/api/admin/visit-requests/:id", protect, adminOnly, async (req, res)
     invalidateCache("admin-visit-requests");
     res.json({ message: "Visit request deleted", id: req.params.id });
   } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.get("/robots.txt", (req, res) => {
+  res.type("text/plain; charset=utf-8").send("User-agent: *\nAllow: /\n");
 });
 
 // ✅ 404 catch-all

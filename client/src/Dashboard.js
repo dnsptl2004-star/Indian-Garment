@@ -166,14 +166,27 @@ const filterGarmentCatalog = (list) =>
     (p) => !isRemovedCategory(p.category) && !isRemovedCategory(p.name)
   );
 
+const readSnapshotProducts = () => {
+  if (typeof window === "undefined") return [];
+  return Array.isArray(window.__CATALOG_SNAPSHOT__)
+    ? filterGarmentCatalog(window.__CATALOG_SNAPSHOT__)
+    : [];
+};
+
 const readCachedProducts = () => {
   try {
     localStorage.removeItem("ig_products_cache");
-    const parsed = readStoredJson(PRODUCTS_CACHE_KEY, []);
-    return filterGarmentCatalog(parsed);
+    const raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return filterGarmentCatalog(parsed);
+      }
+    }
   } catch {
-    return [];
+    // Ignore invalid storage JSON and fall back to embedded snapshot
   }
+  return readSnapshotProducts();
 };
 
 function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAdmin }) {
@@ -185,6 +198,8 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [products, setProducts] = useState(readCachedProducts);
   const [isCatalogLoading, setIsCatalogLoading] = useState(() => readCachedProducts().length === 0);
+  const productsRef = React.useRef(products);
+  productsRef.current = products;
   const lastProductsFetchRef = React.useRef(0);
   const isFetchingProductsRef = React.useRef(false);
   const pendingSharedProductIdRef = React.useRef(extractSharedProductId());
@@ -574,6 +589,27 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       if (lastProductsFetchRef.current && now - lastProductsFetchRef.current < 5000) return;
     }
 
+    const applyValidCatalogResponse = (payload) => {
+      const hasValidList = Array.isArray(payload) || (payload && Array.isArray(payload.products));
+      if (!hasValidList) {
+        throw new Error("Invalid catalog payload");
+      }
+      const list = Array.isArray(payload) ? payload : payload.products;
+      const cleanList = filterGarmentCatalog(list);
+      setProducts(cleanList);
+      productsRef.current = cleanList;
+      setSelectedProduct((prev) => {
+        if (!prev) return prev;
+        const pid = String(prev._id || prev.id || "");
+        return cleanList.find((item) => String(item?._id || item?.id || "") === pid) || null;
+      });
+      lastProductsFetchRef.current = Date.now();
+      try {
+        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
+      } catch { }
+      return cleanList;
+    };
+
     isFetchingProductsRef.current = true;
     try {
       if (isManualRefresh) setIsRefreshing(true);
@@ -592,23 +628,13 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       }
 
       if (!data) {
-        const res = await authApi.get(`/products?_t=${now}`);
+        const res = await authApi.get(`/products?_t=${now}`, {
+          timeout: isManualRefresh ? 45000 : 12000,
+        });
         data = res.data;
       }
 
-      let list = [];
-      if (Array.isArray(data)) {
-        list = data;
-      } else if (data && Array.isArray(data.products)) {
-        list = data.products;
-      }
-
-      const cleanList = filterGarmentCatalog(list);
-      setProducts(cleanList);
-      lastProductsFetchRef.current = Date.now();
-      try {
-        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
-      } catch { }
+      applyValidCatalogResponse(data);
 
       if (isManualRefresh) {
         setMessage("Catalog refreshed successfully");
@@ -620,17 +646,27 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         if (err?.response?.status === 503) {
           await new Promise((r) => setTimeout(r, 1500));
         }
-        const { data } = await authApi.get("/products");
-        const list = Array.isArray(data) ? data : (data?.products || []);
-        const cleanList = filterGarmentCatalog(list);
-        setProducts(cleanList);
-        lastProductsFetchRef.current = Date.now();
-        try {
-          localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(cleanList));
-        } catch { }
+        const { data } = await authApi.get("/products", {
+          timeout: isManualRefresh ? 45000 : 10000,
+        });
+        applyValidCatalogResponse(data);
       } catch (err2) {
-        const serverErr = err2?.response?.data?.error;
-        setMessage((prev) => prev || (serverErr && serverErr.includes("MONGO_URI") ? serverErr : "Unable to load products. Please check connection."));
+        if (productsRef.current.length === 0) {
+          try {
+            const seedRes = await fetch("/catalog-seed.json");
+            if (seedRes.ok) {
+              const seedData = await seedRes.json();
+              const cleanSeed = filterGarmentCatalog(seedData);
+              if (cleanSeed.length > 0) {
+                setProducts(cleanSeed);
+                productsRef.current = cleanSeed;
+                return;
+              }
+            }
+          } catch { }
+          const serverErr = err2?.response?.data?.error;
+          setMessage((prev) => prev || (serverErr && serverErr.includes("MONGO_URI") ? serverErr : "Unable to load products. Please check connection."));
+        }
       }
     } finally {
       isFetchingProductsRef.current = false;
@@ -721,22 +757,22 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     let seedTimer = null;
     if (readCachedProducts().length === 0) {
       seedTimer = setTimeout(async () => {
+        if (productsRef.current.length > 0) return;
         try {
-          const res = await fetch("./catalog-seed.json");
+          const res = await fetch("/catalog-seed.json");
           if (!res.ok) return;
           const seedData = await res.json();
           const cleanSeed = filterGarmentCatalog(seedData);
-          if (cleanSeed.length > 0) {
-            setProducts((prev) => (prev.length > 0 ? prev : cleanSeed));
+          if (cleanSeed.length > 0 && productsRef.current.length === 0) {
+            setProducts(cleanSeed);
+            productsRef.current = cleanSeed;
             setIsCatalogLoading(false);
           }
         } catch { }
       }, 450);
     }
 
-    fetchProducts().finally(() => {
-      if (seedTimer) clearTimeout(seedTimer);
-    });
+    fetchProducts();
 
     const onFocus = () => fetchProducts();
     window.addEventListener("focus", onFocus);

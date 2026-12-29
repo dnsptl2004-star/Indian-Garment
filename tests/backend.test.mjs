@@ -27,6 +27,7 @@ import {
   syncAllProductsToMerchant,
   syncProductToMerchant,
 } from "../utils/merchantSync.js";
+import { createVercelDeployScheduler } from "../utils/vercelDeployHook.js";
 
 const PORT = 5071;
 process.env.PORT = String(PORT);
@@ -77,6 +78,12 @@ test("Indian Garment backend security, headers, validation & auth guards", async
 
   const favicon = await req("GET", "/favicon.ico");
   assert.equal(favicon.status, 204);
+
+  const robots = await req("GET", "/robots.txt");
+  assert.equal(robots.status, 200);
+  assert.match(robots.headers["content-type"] || "", /text\/plain/i);
+  assert.match(robots.body, /User-agent:\s*\*/);
+  assert.match(robots.body, /Allow:\s*\//);
 
   const malformed = await req("POST", "/api/checkout/create-order", "{bad json", {
     "Content-Type": "application/json",
@@ -654,6 +661,52 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
   } finally {
     globalThis.fetch = prevFetch;
   }
+});
+
+test("debounces Vercel deploy hook rebuilds, swallows failures, and never logs the hook URL", async () => {
+  const hookSecretUrl = "https://api.vercel.com/v1/integrations/deploy/prj_test/secret123";
+  const calls = [];
+  const logs = [];
+  const captureLogger = {
+    log: (...args) => logs.push(args.join(" ")),
+    warn: (...args) => logs.push(args.join(" ")),
+  };
+
+  const scheduler = createVercelDeployScheduler({
+    debounceMs: 20,
+    getHookUrl: () => hookSecretUrl,
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, method: opts.method });
+      return { ok: true, status: 200 };
+    },
+    logger: captureLogger,
+  });
+
+  // Multiple rapid edits coalesce into one rebuild
+  scheduler.schedule("product-create");
+  scheduler.schedule("product-update");
+  scheduler.schedule("product-delete");
+  await new Promise((r) => setTimeout(r, 60));
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].url, hookSecretUrl);
+  assert.ok(logs.some((l) => l.includes("Triggered Vercel deploy hook")));
+  assert.ok(logs.every((l) => !l.includes("secret123") && !l.includes("integrations/deploy")));
+
+  // Failures must never throw or leak URL
+  const failingScheduler = createVercelDeployScheduler({
+    debounceMs: 5,
+    getHookUrl: () => hookSecretUrl,
+    fetchImpl: async () => {
+      throw new Error("Network timeout");
+    },
+    logger: captureLogger,
+  });
+  failingScheduler.schedule("product-update");
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(logs.some((l) => l.includes("Vercel deploy hook failed")));
+  assert.ok(logs.every((l) => !l.includes("secret123")));
 });
 
 test.after(() => {

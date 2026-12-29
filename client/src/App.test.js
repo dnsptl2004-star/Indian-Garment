@@ -762,3 +762,160 @@ test("renders public /privacy-policy directly without login and links from foote
   const footerPrivacyLink = screen.getByRole("link", { name: "Privacy Policy" });
   expect(footerPrivacyLink).toHaveAttribute("href", "/privacy-policy");
 });
+
+test("keeps public snapshot strict, warns with snapshot age on API offline fallback, and handles blocked/slow/empty/deleted API", async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { authApi } = require("./api");
+  const {
+    fetchCatalogSnapshot,
+    serializeSnapshotScript,
+    toPublicCatalogProduct,
+  } = require("../scripts/generate-seo-pages");
+
+  // 1. Public fields only — strip cost/admin/customer fields
+  const sanitized = toPublicCatalogProduct({
+    _id: "676911112222333344445555",
+    name: "Mator Kurta",
+    category: "Kurta",
+    price: 999,
+    discountPrice: 1299,
+    inStock: true,
+    brand: "Indian Garment",
+    fabric: "Cotton",
+    size: ["M", "L"],
+    img: "data:image/png;base64,AAAA",
+    costPrice: 450,
+    adminNotes: "internal margin",
+    customerEmail: "secret@example.com",
+    customerPhone: "9999999999",
+  });
+  expect(sanitized.costPrice).toBeUndefined();
+  expect(sanitized.adminNotes).toBeUndefined();
+  expect(sanitized.customerEmail).toBeUndefined();
+  expect(sanitized.customerPhone).toBeUndefined();
+  expect(sanitized.img).toBe("https://indian-garment-5dyf.onrender.com/api/products/676911112222333344445555/image");
+  const scriptHtml = serializeSnapshotScript([sanitized]);
+  expect(scriptHtml).not.toContain("costPrice");
+  expect(scriptHtml).not.toContain("secret@example.com");
+  expect(scriptHtml).toContain("window.__CATALOG_SNAPSHOT__=");
+
+  // 2. Build warns with snapshot age when live API fails
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ig-seed-age-"));
+  const tmpSeed = path.join(tmpDir, "catalog-seed.json");
+  fs.writeFileSync(tmpSeed, JSON.stringify([sanitized]), "utf8");
+  const warnLogs = [];
+  try {
+    const snapResult = await fetchCatalogSnapshot(tmpSeed, {
+      fetchImpl: async () => {
+        throw new Error("ETIMEDOUT");
+      },
+      logger: { warn: (msg) => warnLogs.push(msg), log: () => {} },
+    });
+    expect(snapResult.source).toBe("seed");
+    expect(snapResult.products).toHaveLength(1);
+    expect(warnLogs[0]).toMatch(/catalog-seed\.json snapshot from .*old\)/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const snapKurta = {
+    _id: "67691111222233334444aaaa",
+    name: "Snapshot Kurta",
+    category: "Kurta",
+    fabric: "Cotton",
+    price: 899,
+    discountPrice: 1199,
+    size: ["M", "L"],
+    brand: "Indian Garment",
+    inStock: true,
+    img: "https://indiangarment.vercel.app/brand-logo.png",
+    images: ["https://indiangarment.vercel.app/brand-logo.png"],
+    description: "Snapshot cotton kurta",
+  };
+  const snapShirt = {
+    _id: "67691111222233334444bbbb",
+    name: "Snapshot Linen Shirt",
+    category: "Shirt",
+    fabric: "Linen",
+    price: 1099,
+    discountPrice: 1399,
+    size: ["L"],
+    brand: "Indian Garment",
+    inStock: true,
+    img: "https://indiangarment.vercel.app/brand-logo.png",
+    images: ["https://indiangarment.vercel.app/brand-logo.png"],
+    description: "Snapshot linen shirt",
+  };
+
+  localStorage.removeItem("ig_products_cache_v2");
+  window.__CATALOG_SNAPSHOT__ = [snapKurta, snapShirt];
+
+  // 3. Blocked API on "/" and "/product/<id>" still shows snapshot without connection error
+  const blockedSpy = jest.spyOn(authApi, "get").mockRejectedValue(new Error("Network blocked"));
+  try {
+    window.history.pushState({}, "", "/");
+    const { unmount } = render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+    expect(await screen.findByText("Snapshot Kurta")).toBeInTheDocument();
+    expect(screen.getByText("2 items available")).toBeInTheDocument();
+    await waitFor(() => expect(blockedSpy.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(/Unable to load products/i)).not.toBeInTheDocument();
+    unmount();
+
+    window.history.pushState({}, "", `/product/${snapKurta._id}`);
+    const { unmount: unmountProd } = render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+    expect(await screen.findByRole("dialog", { name: "Snapshot Kurta" })).toBeInTheDocument();
+    unmountProd();
+  } finally {
+    blockedSpy.mockRestore();
+    localStorage.removeItem("ig_products_cache_v2");
+  }
+
+  // 4. Slow (pending) API still shows products immediately on "/" and "/product/<id>"
+  const slowSpy = jest.spyOn(authApi, "get").mockImplementation(() => new Promise(() => {}));
+  try {
+    window.history.pushState({}, "", "/");
+    const { unmount } = render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+    expect(screen.getByText("Snapshot Kurta")).toBeInTheDocument();
+    expect(screen.getByText("Snapshot Linen Shirt")).toBeInTheDocument();
+    expect(screen.getByText("2 items available")).toBeInTheDocument();
+    unmount();
+
+    window.history.pushState({}, "", `/product/${snapShirt._id}`);
+    const { unmount: unmountSlowProd } = render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+    expect(await screen.findByRole("dialog", { name: "Snapshot Linen Shirt" })).toBeInTheDocument();
+    unmountSlowProd();
+  } finally {
+    slowSpy.mockRestore();
+    localStorage.removeItem("ig_products_cache_v2");
+  }
+
+  // 5. Deleted product from live HTTP 200 removes stale snapshot item
+  const deleteSpy = jest.spyOn(authApi, "get").mockResolvedValue({ data: [snapShirt] });
+  try {
+    window.history.pushState({}, "", "/");
+    const { unmount } = render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+    await waitFor(() => expect(screen.queryByText("Snapshot Kurta")).not.toBeInTheDocument());
+    expect(screen.getByText("Snapshot Linen Shirt")).toBeInTheDocument();
+    expect(screen.getByText("1 items available")).toBeInTheDocument();
+    unmount();
+  } finally {
+    deleteSpy.mockRestore();
+    localStorage.removeItem("ig_products_cache_v2");
+  }
+
+  // 6. Deliberately empty live catalog ([]) clears snapshot items
+  const emptySpy = jest.spyOn(authApi, "get").mockResolvedValue({ data: [] });
+  try {
+    window.history.pushState({}, "", "/");
+    const { unmount } = render(<Dashboard user={null} onLogout={() => {}} onLogin={() => {}} />);
+    await waitFor(() => expect(screen.queryByText("Snapshot Kurta")).not.toBeInTheDocument());
+    expect(screen.getByText("0 items available")).toBeInTheDocument();
+    unmount();
+  } finally {
+    emptySpy.mockRestore();
+    localStorage.removeItem("ig_products_cache_v2");
+    delete window.__CATALOG_SNAPSHOT__;
+  }
+});

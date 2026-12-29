@@ -34,6 +34,103 @@ function isRemovedCategory(text = "") {
   return REMOVED_CATEGORIES.some((term) => lower.includes(term));
 }
 
+const PUBLIC_PRODUCT_FIELDS = [
+  "_id",
+  "name",
+  "category",
+  "price",
+  "discountPrice",
+  "sku",
+  "img",
+  "images",
+  "description",
+  "size",
+  "brand",
+  "fabric",
+  "inStock",
+  "ratings",
+  "reviews",
+];
+
+function sanitizeSnapshotImageUrl(rawImg, productId, index = 0) {
+  const clean = String(rawImg || "").trim();
+  if (!clean || clean.includes("via.placeholder.com")) return "";
+  if (clean.startsWith("data:image/")) {
+    if (!productId) return "";
+    return index === 0
+      ? `https://indian-garment-5dyf.onrender.com/api/products/${encodeURIComponent(productId)}/image`
+      : `https://indian-garment-5dyf.onrender.com/api/products/${encodeURIComponent(productId)}/image/${index}`;
+  }
+  if (clean.startsWith("/api/")) {
+    return `https://indian-garment-5dyf.onrender.com${clean}`;
+  }
+  if (/^https?:\/\//i.test(clean)) {
+    return clean.replace(/^http:\/\//i, "https://");
+  }
+  return "";
+}
+
+function toPublicCatalogProduct(product) {
+  if (!product || !product._id) return null;
+  const id = String(product._id).trim();
+  if (!id) return null;
+
+  const out = {};
+  for (const field of PUBLIC_PRODUCT_FIELDS) {
+    if (product[field] !== undefined) {
+      out[field] = product[field];
+    }
+  }
+  out._id = id;
+  out.name = String(product.name || "").trim();
+  out.category = String(product.category || "Menswear").trim();
+  out.price = Number(product.price || 0);
+  out.discountPrice = Number(product.discountPrice || 0);
+  out.sku = String(product.sku || "").trim();
+  out.description = String(product.description || "").trim();
+  out.size = Array.isArray(product.size) ? product.size.map((s) => String(s).trim()).filter(Boolean) : [];
+  out.brand = String(product.brand || "").trim();
+  out.fabric = String(product.fabric || "").trim();
+  out.inStock = product.inStock !== false;
+  out.ratings = Number(product.ratings || 0);
+  out.reviews = Number(product.reviews || 0);
+
+  const normalizedImg = sanitizeSnapshotImageUrl(product.img, id, 0);
+  const rawList = Array.isArray(product.images) ? product.images : [];
+  const normalizedImages = [];
+  if (normalizedImg) normalizedImages.push(normalizedImg);
+  for (let i = 0; i < rawList.length; i += 1) {
+    const resolved = sanitizeSnapshotImageUrl(rawList[i], id, i);
+    if (resolved && !normalizedImages.includes(resolved)) {
+      normalizedImages.push(resolved);
+    }
+  }
+  out.img = normalizedImages[0] || "";
+  out.images = normalizedImages;
+  return out;
+}
+
+function serializeSnapshotScript(products) {
+  const safeList = (Array.isArray(products) ? products : [])
+    .map(toPublicCatalogProduct)
+    .filter((p) => p && !isRemovedCategory(p.category) && !isRemovedCategory(p.name));
+  const safeJson = JSON.stringify(safeList)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return `<script>window.__CATALOG_SNAPSHOT__=${safeJson};</script>`;
+}
+
+function formatSnapshotAge(ageMs) {
+  const ms = Math.max(0, Number(ageMs) || 0);
+  const mins = Math.round(ms / 60000);
+  if (mins < 60) return `${Math.max(1, mins)} minute(s)`;
+  const hours = ms / 3600000;
+  if (hours < 48) return `${hours.toFixed(1)} hour(s)`;
+  const days = ms / 86400000;
+  return `${days.toFixed(1)} day(s)`;
+}
+
 function filterPublicCatalog(list) {
   return (Array.isArray(list) ? list : []).filter(
     (p) => p && p._id && !isRemovedCategory(p.category) && !isRemovedCategory(p.name)
@@ -174,7 +271,16 @@ function prioritizeMainCss(html, buildDir = null) {
 
 function buildSeoHtml(
   baseHtml,
-  { title, description, canonicalUrl, ogImage, extraHeadHtml = "", initialBodyHtml = "", buildDir = null }
+  {
+    title,
+    description,
+    canonicalUrl,
+    ogImage,
+    extraHeadHtml = "",
+    initialBodyHtml = "",
+    catalogSnapshot = null,
+    buildDir = null,
+  }
 ) {
   let html = prioritizeMainCss(String(baseHtml || ""), buildDir);
   const safeTitle = escapeHtml(title);
@@ -208,8 +314,10 @@ function buildSeoHtml(
     `<meta property="og:image" content="${safeImage}" />`
   );
 
-  if (extraHeadHtml) {
-    html = html.replace(/<\/head>/i, `  ${extraHeadHtml}\n</head>`);
+  const snapshotScript = Array.isArray(catalogSnapshot) ? serializeSnapshotScript(catalogSnapshot) : "";
+  const combinedExtraHead = [snapshotScript, extraHeadHtml].filter(Boolean).join("\n  ");
+  if (combinedExtraHead) {
+    html = html.replace(/<\/head>/i, () => `  ${combinedExtraHead}\n</head>`);
   }
 
   if (initialBodyHtml) {
@@ -327,28 +435,48 @@ function buildProductJsonLd(product, canonicalUrl) {
   return `<script type="application/ld+json">${JSON.stringify(schema)}</script>`;
 }
 
-async function fetchCatalogSnapshot(seedPath) {
-  let seedProducts = [];
-  if (fs.existsSync(seedPath)) {
-    try {
-      seedProducts = JSON.parse(fs.readFileSync(seedPath, "utf8"));
-    } catch {}
-  }
-
+async function fetchCatalogSnapshot(
+  seedPath,
+  { apiUrl = API_PRODUCTS_URL, fetchImpl = (...args) => globalThis.fetch(...args), logger = console } = {}
+) {
+  let apiReason = "";
   try {
-    const res = await fetch(API_PRODUCTS_URL, {
-      signal: AbortSignal.timeout(4000),
+    const res = await fetchImpl(apiUrl, {
+      signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined,
     });
     if (res.ok) {
       const liveData = await res.json();
-      const liveList = Array.isArray(liveData) ? liveData : liveData?.products || [];
-      if (liveList.length > 0) {
-        return filterPublicCatalog(liveList);
+      const hasValidArray = Array.isArray(liveData) || (liveData && Array.isArray(liveData.products));
+      if (hasValidArray) {
+        const liveList = Array.isArray(liveData) ? liveData : liveData.products;
+        const cleanLive = filterPublicCatalog(liveList).map(toPublicCatalogProduct).filter(Boolean);
+        return { products: cleanLive, source: "api", seedTimestamp: null, seedAgeText: null };
       }
+      apiReason = "unexpected API payload";
+    } else {
+      apiReason = `HTTP ${res.status}`;
     }
-  } catch {}
+  } catch (err) {
+    apiReason = err?.message || "network error";
+  }
 
-  return filterPublicCatalog(seedProducts);
+  let seedProducts = [];
+  let seedTimestamp = null;
+  let seedAgeText = "unknown age";
+  if (fs.existsSync(seedPath)) {
+    try {
+      const stat = fs.statSync(seedPath);
+      seedTimestamp = stat.mtime.toISOString();
+      seedAgeText = formatSnapshotAge(Date.now() - stat.mtimeMs);
+      const parsed = JSON.parse(fs.readFileSync(seedPath, "utf8"));
+      seedProducts = filterPublicCatalog(parsed).map(toPublicCatalogProduct).filter(Boolean);
+    } catch {}
+  }
+
+  logger.warn(
+    `⚠️ [SEO BUILD] Could not reach live API (${apiReason || "unavailable"}); using catalog-seed.json snapshot from ${seedTimestamp || "unknown time"} (${seedAgeText} old). Prices and stock reflect that snapshot.`
+  );
+  return { products: seedProducts, source: "seed", seedTimestamp, seedAgeText };
 }
 
 async function runBuildSeo({
@@ -362,7 +490,7 @@ async function runBuildSeo({
 
   const rawBaseHtml = fs.readFileSync(indexHtmlPath, "utf8");
   const baseHtml = prioritizeMainCss(rawBaseHtml, buildDir);
-  const products = await fetchCatalogSnapshot(seedPath);
+  const { products, source, seedTimestamp, seedAgeText } = await fetchCatalogSnapshot(seedPath);
 
   // 1. Write sitemap.xml with all public pages and /product/<id> URLs
   fs.writeFileSync(path.join(buildDir, "sitemap.xml"), buildSitemapXml(products), "utf8");
@@ -375,6 +503,7 @@ async function runBuildSeo({
     title: homeTitle,
     description: homeDesc,
     canonicalUrl: `${BASE_URL}/`,
+    catalogSnapshot: products,
     initialBodyHtml: buildHomeInitialBody(products),
   });
   fs.writeFileSync(indexHtmlPath, homeHtml, "utf8");
@@ -385,6 +514,7 @@ async function runBuildSeo({
     description:
       "Visit Indian Garment near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.",
     canonicalUrl: `${BASE_URL}/visit-shop`,
+    catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page"><article class="visit-info-card"><h2>Visit Indian Garment in Vadnagar</h2><p><strong>Business Name:</strong> Ramanlal Somachandas Patel, Indian Fashion (Indian Garment)</p><p><strong>Address:</strong> Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat 384355</p><p><strong>Phone / WhatsApp:</strong> +918866398458</p></article></section>`
     ),
@@ -397,6 +527,7 @@ async function runBuildSeo({
     description:
       "No change-of-mind returns. 2-day exchange for size or fit with tags and bill, or replacement/refund for damaged, defective or wrong items in Vadnagar.",
     canonicalUrl: `${BASE_URL}/return-policy`,
+    catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page return-policy-page"><article class="visit-info-card return-policy-card"><h2>Return and Exchange Policy</h2><p>We do not accept returns for change of mind.</p><p>Exchange for size or fit is available within 2 days of delivery. The item must be unused, unwashed and unaltered, with its tags and bill.</p><p>If you receive a damaged, defective or wrong item, contact us within 2 days of delivery. We will replace it, or refund you if a replacement is not available.</p><p>Delivery is available only in Vadnagar, pincode 384355.</p><p>To request an exchange or report a problem, call +918866398458 or visit our shop near Nagrik Bank, Mator Bajaar, Vadnagar 384355.</p></article></section>`
     ),
@@ -409,6 +540,7 @@ async function runBuildSeo({
     description:
       "Privacy Policy for Indian Garment (Ramanlal Somachandas Patel, Indian Fashion) in Vadnagar 384355 covering account sign-in, orders, and visit requests.",
     canonicalUrl: `${BASE_URL}/privacy-policy`,
+    catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page return-policy-page"><article class="visit-info-card return-policy-card"><h2>Privacy Policy</h2><p>Indian Garment collects customer name, email, phone number, and Vadnagar (384355) delivery address solely for account sign-in, order fulfillment, and shop visit scheduling. Contact +918866398458.</p></article></section>`
     ),
@@ -421,6 +553,7 @@ async function runBuildSeo({
     description:
       "Order confirmation for your purchase at Indian Garment (Ramanlal Somachandas Patel, Indian Fashion), Mator Bazar, Vadnagar 384355.",
     canonicalUrl: `${BASE_URL}/order-success`,
+    catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page"><article class="visit-info-card"><h2>Order Confirmation</h2><p>Confirmed orders are displayed after checkout completion.</p></article></section>`
     ),
@@ -432,6 +565,7 @@ async function runBuildSeo({
     description:
       "Manage your Indian Garment account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.",
     canonicalUrl: `${BASE_URL}/settings`,
+    catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page"><article class="visit-info-card"><h2>Settings</h2><p>Manage garment preferences and Vadnagar (384355) delivery options.</p></article></section>`
     ),
@@ -449,6 +583,7 @@ async function runBuildSeo({
       description: buildProductMetaDescription(product),
       canonicalUrl,
       ogImage: resolveProductImage(product),
+      catalogSnapshot: products,
       extraHeadHtml: buildProductJsonLd(product, canonicalUrl),
       initialBodyHtml: buildProductInitialBody(product),
     });
@@ -456,9 +591,9 @@ async function runBuildSeo({
   }
 
   console.log(
-    `SEO pages generated: home, visit-shop, return-policy, sitemap.xml, and ${products.length} product page(s).`
+    `SEO pages generated (${source}${seedTimestamp ? ` ${seedTimestamp}, ${seedAgeText} old` : ""}): home, visit-shop, return-policy, sitemap.xml, and ${products.length} product page(s).`
   );
-  return { count: products.length };
+  return { count: products.length, source };
 }
 
 if (require.main === module) {
@@ -474,6 +609,10 @@ module.exports = {
   buildProductTitle,
   buildSeoHtml,
   buildSitemapXml,
+  fetchCatalogSnapshot,
   filterPublicCatalog,
+  formatSnapshotAge,
   runBuildSeo,
+  serializeSnapshotScript,
+  toPublicCatalogProduct,
 };
