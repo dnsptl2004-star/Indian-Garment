@@ -464,7 +464,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     if (typeof document === "undefined") return;
     const baseCanonicalTitle = "Indian Fashion | Men's Clothing Shop in Vadnagar";
     const baseDesc =
-      "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, sherwanis, cord sets and shirts in Mator Bazar, Vadnagar. Visit our shop or order online.";
+      "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, shirts, t-shirts, cord sets & track pants in Mator Bazar, Vadnagar. Visit or order.";
 
     const buildBoundedProductTitle = (rawName) => {
       const cleanName = String(rawName || "Garment").trim();

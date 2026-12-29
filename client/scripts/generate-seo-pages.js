@@ -498,7 +498,7 @@ async function runBuildSeo({
   // 2. Write Home (build/index.html) with embedded initial product names, prices & descriptions
   const homeTitle = "Indian Fashion | Men's Clothing Shop in Vadnagar";
   const homeDesc =
-    "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, sherwanis, cord sets and shirts in Mator Bazar, Vadnagar. Visit our shop or order online.";
+    "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, shirts, t-shirts, cord sets & track pants in Mator Bazar, Vadnagar. Visit or order.";
   const homeHtml = buildSeoHtml(baseHtml, {
     title: homeTitle,
     description: homeDesc,

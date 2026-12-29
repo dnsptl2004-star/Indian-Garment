@@ -632,7 +632,7 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(fs.existsSync(path.join(publicDir, "favicon-96x96.png"))).toBe(true);
   expect(fs.existsSync(path.join(publicDir, "favicon-192x192.png"))).toBe(true);
   expect(indexHtml).toContain(
-    "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, sherwanis, cord sets and shirts in Mator Bazar, Vadnagar. Visit our shop or order online."
+    "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, shirts, t-shirts, cord sets &amp; track pants in Mator Bazar, Vadnagar. Visit or order."
   );
   expect(indexHtml).toContain('<link rel="canonical" href="https://indiangarment.vercel.app/" />');
   expect(indexHtml).toContain('"@type": "ClothingStore"');

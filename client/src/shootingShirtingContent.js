@@ -5,7 +5,7 @@ export const FABRIC_LANGUAGE_STORAGE_KEY = "ig_fabric_lang_v1";
 export const SHOOTING_SHIRTING_DIRECTIONS_URL =
   "https://www.google.com/maps/search/?api=1&query=" +
   encodeURIComponent(
-    "Manohar Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar - 384355, Gujarat"
+    "Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar - 384355, Gujarat"
   );
 
 export const SHOOTING_SHIRTING_TRANSLATIONS = {
@@ -30,7 +30,7 @@ export const SHOOTING_SHIRTING_TRANSLATIONS = {
     businessName: "Indian Garment",
     addressLabel: "Address",
     address:
-      "Manohar Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar – 384355, Gujarat.",
+      "Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar – 384355, Gujarat.",
     phoneLabel: "Phone / WhatsApp",
     phone: SHOP_PHONE,
     visitBtn: "Visit Our Shop",
@@ -64,7 +64,7 @@ export const SHOOTING_SHIRTING_TRANSLATIONS = {
     businessName: "ઇન્ડિયન ગારમેન્ટ",
     addressLabel: "સરનામું",
     address:
-      "મનોહર બજાર, વડનગર નાગરિક સહકારી બેંક પાસે, વડનગર – 384355, ગુજરાત.",
+      "માતોર બજાર, વડનગર નાગરિક સહકારી બેંક પાસે, વડનગર – 384355, ગુજરાત.",
     phoneLabel: "ફોન / વોટ્સએપ",
     phone: SHOP_PHONE,
     visitBtn: "અમારી દુકાનની મુલાકાત લો",

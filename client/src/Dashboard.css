@@ -2092,7 +2092,9 @@
   }
 
   .header-inner {
-    height: 58px;
+    min-height: 60px;
+    height: auto;
+    padding: 6px 0;
     gap: 8px;
   }
 
@@ -2102,6 +2104,7 @@
 
   .brand-logo {
     min-width: 0;
+    min-height: 44px;
     flex: 1;
     gap: 8px;
   }
@@ -2137,7 +2140,12 @@
   }
 
   .utility-btn {
-    padding: 6px 8px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     font-size: 0.72rem;
     border-radius: 4px;
     letter-spacing: 0;
@@ -2291,19 +2299,19 @@
   }
 
   .wishlist-btn {
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    height: 44px;
     top: 6px;
     right: 6px;
-    font-size: 0.95rem;
+    font-size: 1.05rem;
   }
 
   .card-share-btn {
-    width: 30px;
-    height: 30px;
-    top: 40px;
+    width: 44px;
+    height: 44px;
+    top: 58px;
     right: 6px;
-    font-size: 0.85rem;
+    font-size: 0.95rem;
   }
 
   .badge-discount {
