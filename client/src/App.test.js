@@ -923,3 +923,131 @@ test("keeps public snapshot strict, warns with snapshot age on API offline fallb
     delete window.__CATALOG_SNAPSHOT__;
   }
 });
+
+test("supports quantity selector, image zoom, related products, price filter, and saved address deletion", async () => {
+  const kurta = {
+    _id: "67691111222233334444cc01",
+    name: "Mator Festive Kurta",
+    category: "Kurta",
+    fabric: "Cotton",
+    price: 1200,
+    size: ["M", "L"],
+    brand: "Indian Garment",
+    inStock: true,
+    img: "https://indiangarment.vercel.app/brand-logo.png",
+    images: ["https://indiangarment.vercel.app/brand-logo.png"],
+  };
+  const relatedKurta = {
+    _id: "67691111222233334444cc02",
+    name: "Linen Plain Kurta",
+    category: "Kurta",
+    fabric: "Linen",
+    price: 850,
+    size: ["M", "XL"],
+    brand: "Indian Garment",
+    inStock: true,
+    img: "https://indiangarment.vercel.app/brand-logo.png",
+    images: ["https://indiangarment.vercel.app/brand-logo.png"],
+  };
+
+  localStorage.removeItem("ig_cart_v1");
+  localStorage.setItem("ig_products_cache_v2", JSON.stringify([kurta, relatedKurta]));
+  window.history.pushState({}, "", "/");
+
+  const getSpy = jest.spyOn(authApi, "get").mockImplementation((url) => {
+    if (String(url).includes("/products")) return Promise.resolve({ data: [kurta, relatedKurta] });
+    if (String(url).includes("/checkout/orders")) return Promise.resolve({ data: [] });
+    if (String(url).includes("/checkout/addresses")) {
+      return Promise.resolve({
+        data: [
+          { _id: "addr-1", fullName: "Dhruv", phone: "9876543210", line1: "Mator Bazar", city: "Vadnagar", pincode: "384355" },
+        ],
+      });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const delSpy = jest.spyOn(authApi, "delete").mockResolvedValue({ data: { message: "Address deleted" } });
+
+  try {
+    render(
+      <Dashboard
+        user={{ name: "Dhruv", email: "dhruv@example.com" }}
+        onLogout={() => {}}
+        onLogin={() => {}}
+      />
+    );
+
+    // Price filter narrows catalog accurately
+    const priceSelect = screen.getByLabelText("Filter by price range");
+    fireEvent.change(priceSelect, { target: { value: "under-1000" } });
+    expect(screen.getByText("1 items available")).toBeInTheDocument();
+    expect(screen.queryByText("Mator Festive Kurta")).not.toBeInTheDocument();
+    fireEvent.change(priceSelect, { target: { value: "all" } });
+
+    // Open product modal: test zoom, quantity selector, and related product
+    fireEvent.click(screen.getByText("Mator Festive Kurta"));
+    const dialog = await screen.findByRole("dialog", { name: "Mator Festive Kurta" });
+    expect(within(dialog).getByText(/In Stock • Ready for Vadnagar Delivery/i)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Zoom product image" }));
+    expect(within(dialog).getByRole("button", { name: "Reset image zoom" })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Increase quantity" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add to Bag" }));
+    expect(screen.getByLabelText("Shopping Bag")).toHaveTextContent("Bag (2)");
+
+    // Related product appears inside modal
+    expect(within(dialog).getByText("You May Also Like")).toBeInTheDocument();
+    expect(within(dialog).getByText("Linen Plain Kurta")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByLabelText("Close"));
+
+    // Navigate to Settings -> remove saved address calls DELETE /api/checkout/addresses/addr-1
+    fireEvent.click(screen.getAllByRole("button", { name: "Settings" })[0]);
+    const removeAddrBtn = await screen.findByRole("button", { name: /Remove address Mator Bazar/i });
+    fireEvent.click(removeAddrBtn);
+    await waitFor(() => expect(delSpy).toHaveBeenCalledWith("/checkout/addresses/addr-1"));
+  } finally {
+    getSpy.mockRestore();
+    delSpy.mockRestore();
+    localStorage.removeItem("ig_products_cache_v2");
+    localStorage.removeItem("ig_cart_v1");
+  }
+});
+
+test("renders AdminDashboard analytics, customer search, inventory stock filter, and CSV export controls", async () => {
+  const AdminDashboard = require("./AdminDashboard").default;
+  const getSpy = jest.spyOn(authApi, "get").mockResolvedValue({
+    data: {
+      summary: { users: 1, products: 1, orders: 1, revenue: 1200 },
+      products: [
+        { _id: "p1", name: "Pure Cotton Kurta", category: "Kurta", fabric: "Cotton", price: 1200, inStock: true, size: ["M"] },
+      ],
+      users: [{ _id: "u1", name: "Aarav", email: "aarav@example.com", role: "user", createdAt: "2026-12-20T00:00:00Z" }],
+      orders: [
+        {
+          _id: "6769abcd1234567890ef1111",
+          user: { name: "Aarav", email: "aarav@example.com" },
+          items: [{ name: "Pure Cotton Kurta", size: "M", quantity: 1 }],
+          shippingAddress: { fullName: "Aarav", phone: "9876543210", line1: "Mator Bazar", city: "Vadnagar", pincode: "384355" },
+          totalAmount: 1200,
+          orderStatus: "delivered",
+        },
+      ],
+      visitRequests: [],
+    },
+  });
+
+  try {
+    render(<AdminDashboard user={{ name: "Admin", email: "dnsptl2004@gmail.com", role: "admin" }} onLogout={() => {}} />);
+    expect(await screen.findByText("Recent Customer Orders")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Export Orders CSV/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Garments/i }));
+    expect(screen.getByLabelText("Filter inventory by stock status")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Customers/i }));
+    expect(screen.getByPlaceholderText(/Search customers/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 order$/i)).toBeInTheDocument();
+  } finally {
+    getSpy.mockRestore();
+  }
+});

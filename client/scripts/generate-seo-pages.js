@@ -192,6 +192,19 @@ function resolveProductImage(product) {
   return `${BASE_URL}/brand-logo.png`;
 }
 
+function resolveProductImages(product) {
+  const list = [];
+  const primary = resolveProductImage(product);
+  if (primary) list.push(primary);
+  const id = String(product?._id || product?.id || "").trim();
+  const rawImages = Array.isArray(product?.images) ? product.images : [];
+  rawImages.forEach((rawItem, idx) => {
+    const resolved = sanitizeSnapshotImageUrl(rawItem, id, idx);
+    if (resolved && !list.includes(resolved)) list.push(resolved);
+  });
+  return list;
+}
+
 function buildSitemapXml(products, baseUrl = BASE_URL) {
   const cleanBase = String(baseUrl || BASE_URL).replace(/\/+$/, "");
   const entries = [
@@ -313,6 +326,18 @@ function buildSeoHtml(
     /<meta\b[^>]*\bproperty=(["'])og:image\1[^>]*>/i,
     `<meta property="og:image" content="${safeImage}" />`
   );
+  html = html.replace(
+    /<meta\b[^>]*\bname=(["'])twitter:title\1[^>]*>/i,
+    `<meta name="twitter:title" content="${safeTitle}" />`
+  );
+  html = html.replace(
+    /<meta\b[^>]*\bname=(["'])twitter:description\1[^>]*>/i,
+    `<meta name="twitter:description" content="${safeDesc}" />`
+  );
+  html = html.replace(
+    /<meta\b[^>]*\bname=(["'])twitter:image\1[^>]*>/i,
+    `<meta name="twitter:image" content="${safeImage}" />`
+  );
 
   const snapshotScript = Array.isArray(catalogSnapshot) ? serializeSnapshotScript(catalogSnapshot) : "";
   const combinedExtraHead = [snapshotScript, extraHeadHtml].filter(Boolean).join("\n  ");
@@ -415,7 +440,10 @@ function buildProductJsonLd(product, canonicalUrl) {
     "@type": "Product",
     name: String(product.name || "Garment"),
     description: buildFactualProductDescription(product),
-    image: [resolveProductImage(product)],
+    sku: String(product.sku || product._id || ""),
+    category: String(product.category || "Menswear"),
+    ...(product.fabric ? { material: String(product.fabric) } : {}),
+    image: resolveProductImages(product),
     brand: {
       "@type": "Brand",
       name: String(product.brand || "Indian Garment"),

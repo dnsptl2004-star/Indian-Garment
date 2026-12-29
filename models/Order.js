@@ -39,7 +39,10 @@ const orderSchema = new mongoose.Schema(
     paymentMethod: { type: String, default: "cod" },
     paymentStatus: { type: String, default: "pending" },
     paymentReference: { type: String, default: "" },
-    returnPolicy: { type: String, default: "2-Day Return for fit test only (tags intact)" },
+    returnPolicy: {
+      type: String,
+      default: "No change-of-mind returns. 2-day exchange for size or fit (tags and bill intact).",
+    },
     orderStatus: { type: String, default: "pending" },
     totalAmount: { type: Number, required: true },
     notes: { type: String, default: "" },

@@ -410,7 +410,7 @@ test("restricts online orders to Vadnagar 384355, disables promo coupons, and bl
   mockApp.post(
     "/api/checkout/create-order",
     (req, _res, next) => {
-      req.user = { email: "cust@example.com", role: "user" };
+      req.user = { id: "u1", email: "cust@example.com", role: "user" };
       next();
     },
     createOrderHandler({
@@ -707,6 +707,125 @@ test("debounces Vercel deploy hook rebuilds, swallows failures, and never logs t
   await new Promise((r) => setTimeout(r, 40));
   assert.ok(logs.some((l) => l.includes("Vercel deploy hook failed")));
   assert.ok(logs.every((l) => !l.includes("secret123")));
+});
+
+test("enforces JWT security, strict CORS allowlist, ownership guards, and order price/stock tamper protection", async () => {
+  const {
+    isAllowedOrigin,
+    isOwnerOrAdmin,
+    getJwtSecret,
+    createOrderHandler,
+  } = await import(pathToFileURL(path.resolve("index.js")).href);
+
+  // Never use predictable fallback secrets
+  const runtimeSecret = getJwtSecret();
+  assert.ok(runtimeSecret && runtimeSecret.length >= 16);
+  assert.notEqual(runtimeSecret, "secret123");
+
+  // Strict CORS origin validation
+  assert.equal(isAllowedOrigin("https://indiangarment.vercel.app"), true);
+  assert.equal(isAllowedOrigin("capacitor://localhost"), true);
+  assert.equal(isAllowedOrigin("http://localhost:3000"), true);
+  assert.equal(isAllowedOrigin("https://evil-attacker.vercel.app"), false);
+  assert.equal(isAllowedOrigin("https://phishing.example.com"), false);
+
+  // No legacy token bypass without verified email
+  assert.equal(isOwnerOrAdmin({ user: { id: "u1", role: "user" } }, "victim@example.com"), false);
+  assert.equal(
+    isOwnerOrAdmin({ user: { id: "u1", email: "other@example.com", role: "user" } }, "victim@example.com"),
+    false
+  );
+  assert.equal(
+    isOwnerOrAdmin({ user: { id: "u1", email: "VICTIM@example.com", role: "user" } }, "victim@example.com"),
+    true
+  );
+  assert.equal(
+    isOwnerOrAdmin({ user: { id: "a1", email: "admin@example.com", role: "admin" } }, "victim@example.com"),
+    true
+  );
+
+  // Order handler must recompute price strictly from MongoDB & reject forged/out-of-stock IDs
+  const appMock = express();
+  appMock.use(express.json());
+  appMock.post(
+    "/api/checkout/create-order",
+    (req, _res, next) => {
+      req.user = { id: "u1", email: "cust@example.com", role: "user" };
+      next();
+    },
+    createOrderHandler({
+      ProductModel: {
+        find: () => ({
+          select: () => ({
+            lean: async () => [
+              { _id: "67691234abcd5678ef901234", name: "Pure Linen Shirt", price: 1299, inStock: true, brand: "Indian Garment" },
+              { _id: "67691234abcd5678ef905555", name: "Sold Out Kurta", price: 1999, inStock: false, brand: "Indian Garment" },
+            ],
+          }),
+        }),
+      },
+      OrderModel: {
+        create: async (doc) => ({
+          _id: "67691234abcd5678ef907777",
+          ...doc,
+          toObject() {
+            return { _id: "67691234abcd5678ef907777", ...doc };
+          },
+        }),
+      },
+      UserModel: {
+        findOne: () => ({ select: () => ({ lean: async () => ({ email: "admin@example.com" }) }) }),
+      },
+      notifyOrder: async () => ({ email: {}, whatsapp: {} }),
+    })
+  );
+
+  const srv = http.createServer(appMock);
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // Reject unknown/missing product ID (prevents client price injection)
+    const unknownRes = await fetch(`${baseUrl}/api/checkout/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: { email: "cust@example.com" },
+        items: [{ product: "67691234abcd5678ef909998", name: "Fake ₹1 Item", price: 1, quantity: 1 }],
+        shippingAddress: { fullName: "Aarav", phone: "9876543210", line1: "Mator Bazar", city: "Vadnagar", pincode: "384355" },
+      }),
+    });
+    assert.equal(unknownRes.status, 400);
+
+    // Reject out-of-stock item
+    const oosRes = await fetch(`${baseUrl}/api/checkout/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: { email: "cust@example.com" },
+        items: [{ product: "67691234abcd5678ef905555", name: "Sold Out Kurta", price: 1999, quantity: 1 }],
+        shippingAddress: { fullName: "Aarav", phone: "9876543210", line1: "Mator Bazar", city: "Vadnagar", pincode: "384355" },
+      }),
+    });
+    assert.equal(oosRes.status, 400);
+
+    // Tampered client price (₹1) is overridden with MongoDB authoritative price (₹1299 * 2 = ₹2598)
+    const tamperedRes = await fetch(`${baseUrl}/api/checkout/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: { email: "cust@example.com" },
+        items: [{ product: "67691234abcd5678ef901234", name: "Pure Linen Shirt", price: 1, quantity: 2 }],
+        shippingAddress: { fullName: "Aarav", phone: "9876543210", line1: "Mator Bazar", city: "Vadnagar", pincode: "384355" },
+        totalAmount: 2,
+      }),
+    });
+    const tamperedJson = await tamperedRes.json();
+    assert.equal(tamperedRes.status, 200);
+    assert.equal(tamperedJson.totalAmount, 2598);
+    assert.equal(tamperedJson.items[0].price, 1299);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
 });
 
 test.after(() => {

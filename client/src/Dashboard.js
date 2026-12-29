@@ -240,7 +240,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [fabricFilter, setFabricFilter] = useState("all");
+  const [priceFilter, setPriceFilter] = useState("all");
   const [sortBy, setSortBy] = useState("featured");
+  const [visibleCatalogCount, setVisibleCatalogCount] = useState(24);
   const [inStockOnly, setInStockOnly] = useState(false);
   const [wishlistOnly, setWishlistOnly] = useState(false);
   const [wishlist, setWishlist] = useState(() => {
@@ -251,6 +253,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
   // Detail Modal Tab
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [isImageZoomed, setIsImageZoomed] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState("50% 30%");
+  const [modalQuantity, setModalQuantity] = useState(1);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [pincodeInput, setPincodeInput] = useState("");
   const [deliveryEstimate, setDeliveryEstimate] = useState(null);
@@ -354,6 +359,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     if (!p) return;
     setSelectedProduct(p);
     setActiveImageIndex(0);
+    setIsImageZoomed(false);
+    setZoomOrigin("50% 30%");
+    setModalQuantity(1);
     setShowSizeGuide(false);
     setDeliveryEstimate(null);
     setDeliveryStatus("");
@@ -368,7 +376,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         window.history.pushState({ tab: "products", productId: String(productId) }, "", targetUrl);
       }
     }
-  }, []);
+  }, [userPrefs.defaultSize]);
 
   const closeProductModal = useCallback(({ skipHistory = false } = {}) => {
     setSelectedProduct(null);
@@ -806,6 +814,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         const search = normalizeText(searchTerm);
         const selectedCategory = normalizeText(categoryFilter);
         const selectedFabric = normalizeText(fabricFilter);
+        const priceVal = p.price !== undefined && p.price !== null ? Number(p.price) : 999;
 
         const matchesCategory =
           selectedCategory === "all" ||
@@ -818,6 +827,12 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           name.includes(selectedFabric) ||
           description.includes(selectedFabric);
 
+        const matchesPrice =
+          priceFilter === "all" ||
+          (priceFilter === "under-1000" && priceVal < 1000) ||
+          (priceFilter === "1000-1500" && priceVal >= 1000 && priceVal <= 1500) ||
+          (priceFilter === "above-1500" && priceVal > 1500);
+
         const matchesStock = !inStockOnly || p.inStock !== false;
         const matchesWishlist = !wishlistOnly || wishlist.includes(p._id);
 
@@ -829,7 +844,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           fabric.includes(search) ||
           brand.includes(search);
 
-        return matchesCategory && matchesFabric && matchesStock && matchesWishlist && matchesSearch;
+        return matchesCategory && matchesFabric && matchesPrice && matchesStock && matchesWishlist && matchesSearch;
       })
       .sort((a, b) => {
         const priceA = a.price !== undefined && a.price !== null ? Number(a.price) : 999;
@@ -837,10 +852,46 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
         if (sortBy === "price-asc") return priceA - priceB;
         if (sortBy === "price-desc") return priceB - priceA;
+        if (sortBy === "newest") {
+          const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+          return tB - tA;
+        }
         if (sortBy === "rating") return (b.ratings || 4.8) - (a.ratings || 4.8);
         return 0;
       });
-  }, [products, searchTerm, categoryFilter, fabricFilter, inStockOnly, wishlistOnly, wishlist, sortBy]);
+  }, [products, searchTerm, categoryFilter, fabricFilter, priceFilter, inStockOnly, wishlistOnly, wishlist, sortBy]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = { all: products.length };
+    for (const c of defaultCats) {
+      if (c === "all") continue;
+      const needle = normalizeText(c);
+      counts[c] = products.filter(
+        (p) => normalizeText(p.category || "").includes(needle) || normalizeText(p.name || "").includes(needle)
+      ).length;
+    }
+    return counts;
+  }, [products]);
+
+  const relatedProducts = useMemo(() => {
+    if (!selectedProduct) return [];
+    const currentId = String(selectedProduct._id || selectedProduct.id || "");
+    const targetCat = normalizeText(selectedProduct.category || "");
+    const targetFabric = normalizeText(selectedProduct.fabric || "");
+    return products
+      .filter((item) => String(item?._id || item?.id || "") !== currentId && item?.inStock !== false)
+      .sort((a, b) => {
+        const scoreA =
+          (targetCat && normalizeText(a.category || "").includes(targetCat) ? 2 : 0) +
+          (targetFabric && normalizeText(a.fabric || "").includes(targetFabric) ? 1 : 0);
+        const scoreB =
+          (targetCat && normalizeText(b.category || "").includes(targetCat) ? 2 : 0) +
+          (targetFabric && normalizeText(b.fabric || "").includes(targetFabric) ? 1 : 0);
+        return scoreB - scoreA;
+      })
+      .slice(0, 4);
+  }, [products, selectedProduct]);
 
   const handleAddressChange = (e) => {
     const { name, value } = e.target;
@@ -1005,7 +1056,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     });
   };
 
-  const addToCart = (product, sizeOverride) => {
+  const addToCart = (product, sizeOverride, qtyOverride = 1) => {
     if (product.inStock === false) {
       setMessage(`"${product.name}" is currently out of stock`);
       setTimeout(() => setMessage(""), 2500);
@@ -1017,6 +1068,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       sizeOverride && availableSizes.includes(sizeOverride)
         ? sizeOverride
         : availableSizes[0] || "M";
+    const addQty = Math.max(1, Math.min(20, parseInt(qtyOverride, 10) || 1));
 
     const itemPrice = product.price !== undefined && product.price !== null ? Number(product.price) : 999;
 
@@ -1029,7 +1081,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         next[existingIdx] = {
           ...next[existingIdx],
           availableSizes,
-          quantity: Math.min(20, (next[existingIdx].quantity || 1) + 1),
+          quantity: Math.min(20, (next[existingIdx].quantity || 1) + addQty),
         };
         return next;
       }
@@ -1046,12 +1098,24 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
           fabric: product.fabric || "Pure Cotton",
           size: chosenSize,
           availableSizes,
-          quantity: 1,
+          quantity: addQty,
         },
       ];
     });
-    setMessage(`Added "${product.name}" (Size ${chosenSize}) to your bag`);
+    setMessage(`Added ${addQty > 1 ? `${addQty} × ` : ""}"${product.name}" (Size ${chosenSize}) to your bag`);
     setTimeout(() => setMessage(""), 3000);
+  };
+
+  const deleteSavedAddress = async (addressId) => {
+    if (!addressId || !user?.email) return;
+    try {
+      await authApi.delete(`/checkout/addresses/${addressId}`);
+      setSavedAddresses((prev) => prev.filter((a) => String(a._id) !== String(addressId)));
+      setMessage("Saved address removed");
+      setTimeout(() => setMessage(""), 2500);
+    } catch (err) {
+      setMessage("Unable to remove address: " + (err.response?.data?.error || err.message));
+    }
   };
 
   const removeFromCart = (index) => {
@@ -1226,9 +1290,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         <div className="product-image-container">
           <img
             src={cardImages[0]}
-            alt={p.name}
+            alt={`${p.name}${p.fabric ? ` (${p.fabric})` : ""} — ${p.category || "Menswear"}`}
             onError={handleImgError}
-            loading="eager"
+            loading={idx < 4 ? "eager" : "lazy"}
             fetchpriority={idx < 4 ? "high" : "auto"}
             decoding="async"
           />
@@ -1343,21 +1407,48 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
 
             <div className="product-details-shell">
               <div className="details-gallery-col">
-                <div className="details-img-wrap">
+                <div
+                  className={`details-img-wrap ${isImageZoomed ? "is-zoomed" : ""}`}
+                  onClick={(e) => {
+                    if (e.target.closest("button")) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const xPct = rect.width ? Math.round(((e.clientX - rect.left) / rect.width) * 100) : 50;
+                    const yPct = rect.height ? Math.round(((e.clientY - rect.top) / rect.height) * 100) : 30;
+                    setZoomOrigin(`${xPct}% ${yPct}%`);
+                    setIsImageZoomed((prev) => !prev);
+                  }}
+                  onMouseMove={(e) => {
+                    if (!isImageZoomed) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const xPct = rect.width ? Math.round(((e.clientX - rect.left) / rect.width) * 100) : 50;
+                    const yPct = rect.height ? Math.round(((e.clientY - rect.top) / rect.height) * 100) : 30;
+                    setZoomOrigin(`${xPct}% ${yPct}%`);
+                  }}
+                >
                   <img
                     src={activePhotoUrl}
                     alt={`${selectedProduct.name} — view ${safeImageIndex + 1}`}
+                    style={isImageZoomed ? { transformOrigin: zoomOrigin } : undefined}
                     onError={handleImgError}
                   />
+                  <button
+                    type="button"
+                    className="gallery-zoom-pill"
+                    onClick={() => setIsImageZoomed((prev) => !prev)}
+                    aria-label={isImageZoomed ? "Reset image zoom" : "Zoom product image"}
+                  >
+                    {isImageZoomed ? "✕ Reset Zoom" : "🔍 Zoom"}
+                  </button>
                   {modalImages.length > 1 && (
                     <>
                       <button
                         type="button"
                         className="gallery-nav-btn prev"
                         aria-label="Previous photo"
-                        onClick={() =>
-                          setActiveImageIndex((prev) => (prev - 1 + modalImages.length) % modalImages.length)
-                        }
+                        onClick={() => {
+                          setIsImageZoomed(false);
+                          setActiveImageIndex((prev) => (prev - 1 + modalImages.length) % modalImages.length);
+                        }}
                       >
                         ‹
                       </button>
@@ -1365,9 +1456,10 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                         type="button"
                         className="gallery-nav-btn next"
                         aria-label="Next photo"
-                        onClick={() =>
-                          setActiveImageIndex((prev) => (prev + 1) % modalImages.length)
-                        }
+                        onClick={() => {
+                          setIsImageZoomed(false);
+                          setActiveImageIndex((prev) => (prev + 1) % modalImages.length);
+                        }}
                       >
                         ›
                       </button>
@@ -1387,7 +1479,10 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                         className={`details-thumb-btn ${idx === safeImageIndex ? "active" : ""}`}
                         aria-label={`View photo ${idx + 1}`}
                         aria-pressed={idx === safeImageIndex}
-                        onClick={() => setActiveImageIndex(idx)}
+                        onClick={() => {
+                          setIsImageZoomed(false);
+                          setActiveImageIndex(idx);
+                        }}
                       >
                         <img
                           src={src}
@@ -1404,7 +1499,14 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 <div className="detail-header">
                   <span className="detail-brand">{selectedProduct.brand || "Indian Garment Menswear"}</span>
                   <h2 className="detail-name">{selectedProduct.name}</h2>
-                  <span className="detail-category">{selectedProduct.category || "Ethnic Wear"}</span>
+                  <div className="detail-meta-pills">
+                    <span className="detail-category">{selectedProduct.category || "Ethnic Wear"}</span>
+                    <span className={`detail-stock-badge ${selectedProduct.inStock === false ? "out" : "in"}`}>
+                      {selectedProduct.inStock === false
+                        ? "Out of Stock"
+                        : "In Stock • Ready for Vadnagar Delivery"}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="detail-pricing-box">
@@ -1543,13 +1645,37 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                   </p>
                 </div>
 
+                {/* QUANTITY SELECTOR */}
+                <div className="modal-qty-row">
+                  <span className="size-heading">Quantity:</span>
+                  <div className="qty-stepper modal-qty-stepper">
+                    <button
+                      type="button"
+                      aria-label="Decrease quantity"
+                      disabled={modalQuantity <= 1 || selectedProduct.inStock === false}
+                      onClick={() => setModalQuantity((q) => Math.max(1, q - 1))}
+                    >
+                      −
+                    </button>
+                    <span>{modalQuantity}</span>
+                    <button
+                      type="button"
+                      aria-label="Increase quantity"
+                      disabled={modalQuantity >= 10 || selectedProduct.inStock === false}
+                      onClick={() => setModalQuantity((q) => Math.min(10, q + 1))}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
                 {/* Action Buttons */}
                 <div className="detail-actions-row">
                   <button
                     className="btn-add-to-bag"
                     disabled={selectedProduct.inStock === false}
                     onClick={() => {
-                      addToCart(selectedProduct, selectedSize);
+                      addToCart(selectedProduct, selectedSize, modalQuantity);
                     }}
                   >
                     {selectedProduct.inStock === false ? "Out of Stock" : "Add to Bag"}
@@ -1565,7 +1691,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     className="btn-buy-now"
                     disabled={selectedProduct.inStock === false}
                     onClick={() => {
-                      addToCart(selectedProduct, selectedSize);
+                      addToCart(selectedProduct, selectedSize, modalQuantity);
                       closeProductModal();
                       setActiveTab("cart");
                     }}
@@ -1588,6 +1714,31 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     WhatsApp Inquire
                   </button>
                 </div>
+
+                {relatedProducts.length > 0 && (
+                  <div className="related-products-section">
+                    <h4>You May Also Like</h4>
+                    <div className="related-products-grid">
+                      {relatedProducts.map((rel) => {
+                        const relImgs = getProductImages(rel);
+                        return (
+                          <button
+                            key={rel._id}
+                            type="button"
+                            className="related-product-card"
+                            onClick={() => openProductModal(rel)}
+                          >
+                            <img src={relImgs[0]} alt={rel.name} loading="lazy" onError={handleImgError} />
+                            <div className="related-product-info">
+                              <strong>{rel.name}</strong>
+                              <span>₹{Number(rel.price || 0).toLocaleString("en-IN")}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1849,9 +2000,13 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     <button
                       key={c}
                       className={`category-pill ${categoryFilter === c ? "active" : ""}`}
-                      onClick={() => setCategoryFilter(c)}
+                      onClick={() => {
+                        setCategoryFilter(c);
+                        setVisibleCatalogCount(24);
+                      }}
                     >
                       {c === "all" ? "All Garments" : c}
+                      {categoryCounts[c] > 0 && c !== "all" ? ` (${categoryCounts[c]})` : ""}
                     </button>
                   ))}
                 </div>
@@ -1890,11 +2045,28 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     </label>
 
                     <select
+                      aria-label="Filter by price range"
+                      value={priceFilter}
+                      onChange={(e) => {
+                        setPriceFilter(e.target.value);
+                        setVisibleCatalogCount(24);
+                      }}
+                      className="select-sort"
+                    >
+                      <option value="all">All Prices</option>
+                      <option value="under-1000">Under ₹1,000</option>
+                      <option value="1000-1500">₹1,000 – ₹1,500</option>
+                      <option value="above-1500">Above ₹1,500</option>
+                    </select>
+
+                    <select
+                      aria-label="Sort garments"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value)}
                       className="select-sort"
                     >
                       <option value="featured">Featured</option>
+                      <option value="newest">Newest Arrivals</option>
                       <option value="price-asc">Price: Low to High</option>
                       <option value="price-desc">Price: High to Low</option>
                       <option value="rating">Top Rated</option>
@@ -1914,7 +2086,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
               {/* Products Grid */}
               <div className="product-grid">
                 {filteredProducts.length > 0 ? (
-                  filteredProducts.map((p, idx) => renderProductCard(p, idx))
+                  filteredProducts.slice(0, visibleCatalogCount).map((p, idx) => renderProductCard(p, idx))
                 ) : isCatalogLoading ? (
                   Array.from({ length: 8 }).map((_, i) => (
                     <div key={i} className="product-card skeleton-card" aria-hidden="true">
@@ -1929,13 +2101,14 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 ) : (
                   <div className="empty-catalog-state">
                     <h4>No matching garments found</h4>
-                    <p>Try clearing your search query or adjusting your fabric/category filters.</p>
+                    <p>Try clearing your search query or adjusting your fabric, price, or category filters.</p>
                     <button
                       className="btn-primary"
                       onClick={() => {
                         setSearchTerm("");
                         setCategoryFilter("all");
                         setFabricFilter("all");
+                        setPriceFilter("all");
                         setInStockOnly(false);
                         setWishlistOnly(false);
                       }}
@@ -1944,6 +2117,40 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     </button>
                   </div>
                 )}
+              </div>
+
+              {filteredProducts.length > visibleCatalogCount && (
+                <div className="catalog-load-more-row">
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => setVisibleCatalogCount((c) => c + 24)}
+                  >
+                    Show More Garments ({filteredProducts.length - visibleCatalogCount} remaining)
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Why Shop With Us / Store Trust Section */}
+            <section className="trust-pillars-section" aria-label="Why Shop With Us">
+              <div className="trust-pillars-grid">
+                <div className="trust-pillar-card">
+                  <strong>Pure Cotton &amp; Linen</strong>
+                  <p>Curated men&apos;s kurtas, shirts, cord sets, bottom wear, and fabrics.</p>
+                </div>
+                <div className="trust-pillar-card">
+                  <strong>Try In Shop First</strong>
+                  <p>Visit {SHOP_NAME} at Mator Bazar, Vadnagar to check fabrics and sizing.</p>
+                </div>
+                <div className="trust-pillar-card">
+                  <strong>Cash on Delivery (384355)</strong>
+                  <p>Pay safely upon doorstep delivery within Vadnagar, pincode 384355.</p>
+                </div>
+                <div className="trust-pillar-card">
+                  <strong>2-Day Fit Exchange</strong>
+                  <p>Easy 2-day size/fit exchange with tags and bill intact.</p>
+                </div>
               </div>
             </section>
           </>
@@ -2356,6 +2563,27 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                         </span>
                       </div>
 
+                      {(order.orderStatus || "pending").toLowerCase() !== "cancelled" && (
+                        <div className="order-progress-track" aria-label="Order tracking progress">
+                          {["pending", "confirmed", "shipped", "delivered"].map((step, sIdx) => {
+                            const statusOrder = ["pending", "confirmed", "shipped", "delivered"];
+                            const currentIdx = Math.max(
+                              0,
+                              statusOrder.indexOf((order.orderStatus || "pending").toLowerCase())
+                            );
+                            const isDone = sIdx <= currentIdx;
+                            return (
+                              <div key={step} className={`order-track-step ${isDone ? "done" : ""}`}>
+                                <span className="order-track-dot">{isDone ? "✓" : sIdx + 1}</span>
+                                <span className="order-track-label">
+                                  {step.charAt(0).toUpperCase() + step.slice(1)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <div className="order-items-grid">
                         {(order.items || []).map((it, idx) => (
                           <div key={idx} className="ordered-item-cell">
@@ -2583,9 +2811,19 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                       {savedAddresses.slice(0, 4).map((addr) => (
                         <li key={addr._id}>
                           <span>{addr.line1}, {addr.city} ({addr.pincode})</span>
-                          <span className={isDeliveryPincodeAllowed(addr.pincode) ? "pin-tag ok" : "pin-tag no"}>
-                            {isDeliveryPincodeAllowed(addr.pincode) ? "Delivery OK" : "Visit Shop"}
-                          </span>
+                          <div className="settings-addr-actions">
+                            <span className={isDeliveryPincodeAllowed(addr.pincode) ? "pin-tag ok" : "pin-tag no"}>
+                              {isDeliveryPincodeAllowed(addr.pincode) ? "Delivery OK" : "Visit Shop"}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-remove-addr"
+                              aria-label={`Remove address ${addr.line1}`}
+                              onClick={() => deleteSavedAddress(addr._id)}
+                            >
+                              Remove
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>

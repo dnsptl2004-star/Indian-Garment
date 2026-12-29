@@ -23,18 +23,30 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
-// Optimized CORS setup
+// Optimized CORS setup (strict origin allowlist; never wildcard with credentials)
+const isLegacyAllowedOrigin = (origin) =>
+  origin === "https://indiangarment.vercel.app" ||
+  origin === "https://client-ruddy-rho.vercel.app" ||
+  origin === "capacitor://localhost" ||
+  origin === "ionic://localhost" ||
+  /^https?:\/\/localhost(:\d+)?$/.test(String(origin || ""));
+
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  res.setHeader("Access-Control-Allow-Origin", origin || "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Cache-Control, Pragma, Expires, X-Requested-With, Accept");
-  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Vary", "Origin");
+  if (origin && isLegacyAllowedOrigin(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Cache-Control, Pragma, Expires, X-Requested-With, Accept");
+  } else if (origin && req.method === "OPTIONS") {
+    return res.status(403).json({ error: "Origin not allowed" });
+  }
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
-  
+
   next();
 });
 
@@ -68,7 +80,7 @@ const cacheMiddleware = (duration) => {
   };
 };
 
-const JWT_SECRET = process.env.JWT_SECRET || "secret123";
+const JWT_SECRET = String(process.env.JWT_SECRET || "").trim();
 
 // Simple in-memory cache for user sessions (email -> user data + timestamp)
 const userCache = new Map();
@@ -104,11 +116,14 @@ const setCachedToken = (token, user) => {
   tokenCache.set(token, { user, timestamp: Date.now() });
 };
 
-const makeToken = (user) =>
-  jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+const makeToken = (user) => {
+  if (!JWT_SECRET) throw new Error("JWT_SECRET environment variable is required");
+  return jwt.sign({ id: user._id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+};
 
 const protect = (req, res, next) => {
   try {
+    if (!JWT_SECRET) return res.status(503).json({ error: "Authentication not configured" });
     const token = req.headers.authorization?.split(" ")[1];
     if (!token) return res.status(401).json({ error: "No token" });
     
@@ -320,75 +335,44 @@ app.post("/api/checkout/addresses", async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// ✅ Orders - GET (supports both path and query param)
-app.get("/api/checkout/orders/:email", async (req, res) => {
+// ✅ Orders - Deprecated legacy endpoints require verified authentication (use root index.js)
+app.get("/api/checkout/orders/:email", protect, async (req, res) => {
   try {
-    const email = req.params.email || req.query.email;
+    const email = String(req.params.email || req.query.email || "").trim().toLowerCase();
     if (!email) return res.status(400).json({ error: "Email required" });
+    if (req.user?.role !== "admin" && String(req.user?.email || "").toLowerCase() !== email) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     const orders = await Order.find({ "user.email": email }).sort({ createdAt: -1 });
     res.json(orders);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch { res.status(500).json({ error: "Internal server error" }); }
 });
 
-// ✅ Orders - CREATE
-app.post("/api/checkout/create-order", async (req, res) => {
-  try {
-    const { user, items = [], shippingAddress, paymentMethod = "cod" } = req.body;
-    if (!items.length) return res.status(400).json({ error: "Cart is empty" });
-    if (String(paymentMethod).trim().toLowerCase() === "upi") {
-      return res.status(400).json({ error: "UPI payment is disabled. Please use Cash on Delivery (COD)." });
-    }
-    const totalAmount = items.reduce((sum, i) => sum + Number(i.price || 0) * Math.max(1, Number(i.quantity || i.count || 1)), 0);
-    const cleanShipping = shippingAddress && typeof shippingAddress === "object"
-      ? {
-          ...shippingAddress,
-          mapUrl:
-            typeof shippingAddress.mapUrl === "string" && /^https?:\/\//i.test(shippingAddress.mapUrl.trim())
-              ? shippingAddress.mapUrl.trim()
-              : Number.isFinite(Number(shippingAddress.lat)) && Number.isFinite(Number(shippingAddress.lng))
-                ? `https://www.google.com/maps?q=${Number(shippingAddress.lat)},${Number(shippingAddress.lng)}`
-                : "",
-        }
-      : shippingAddress;
-    const order = await Order.create({ user, items, shippingAddress: cleanShipping, totalAmount, paymentMethod: "cod", paymentStatus: "pending", orderStatus: "pending" });
-    const orderObj = order.toObject();
-    const resolveAdminEmail = async () => {
-      const adminUser = await User.findOne({ role: "admin" }).select("email").lean();
-      return adminUser?.email || "";
-    };
-    const fallbackContent = buildOrderNotificationContent(orderObj);
-    const timeoutFallback = {
-      pending: true,
-      links: {
-        adminWhatsappUrl: fallbackContent.adminWhatsappUrl,
-        clientWhatsappUrl: fallbackContent.clientWhatsappUrl,
-      },
-    };
-    const notifications = await Promise.race([
-      notifyOrderCreated(orderObj, { resolveAdminEmail }).catch(() => timeoutFallback),
-      new Promise((resolve) => setTimeout(() => resolve(timeoutFallback), 3500)),
-    ]);
-    res.json({ ...orderObj, notifications: notifications || timeoutFallback });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+// ✅ Orders - CREATE (disabled on legacy server/index.js; root index.js handles validated checkout)
+app.post("/api/checkout/create-order", protect, async (_req, res) => {
+  return res.status(410).json({ error: "Use the primary API entrypoint (index.js) for checkout." });
 });
 
 // ✅ Orders - UPI discontinued
-app.post("/api/checkout/confirm-upi", async (_req, res) => {
+app.post("/api/checkout/confirm-upi", protect, async (_req, res) => {
   res.status(410).json({ error: "UPI payment is discontinued. Please place orders using Cash on Delivery (COD)." });
 });
 
 // ✅ Orders - CANCEL
-app.delete("/api/checkout/orders/:id", async (req, res) => {
+app.delete("/api/checkout/orders/:id", protect, async (req, res) => {
   try {
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "Order not found" });
+    if (req.user?.role !== "admin" && String(req.user?.email || "").toLowerCase() !== String(order.user?.email || "").toLowerCase()) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     if (order.orderStatus === "delivered") return res.status(400).json({ error: "Delivered orders cannot be cancelled" });
     if (order.orderStatus === "cancelled") return res.status(400).json({ error: "Order already cancelled" });
     order.orderStatus = "cancelled";
     order.paymentStatus = "cancelled";
     await order.save();
     res.json({ message: "Order cancelled successfully" });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch { res.status(500).json({ error: "Internal server error" }); }
 });
 
 // ✅ Admin routes - inline

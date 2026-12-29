@@ -24,6 +24,30 @@ const ADMIN_CACHE_KEY = "ig_admin_cache_v1";
 const LEGACY_SESSION_CACHE_KEY = "ig_admin_cache";
 const STORE_PRODUCTS_CACHE_KEY = "ig_products_cache_v2";
 
+const escapeCsvCell = (val) => {
+  let str = String(val ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = "'" + str;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+};
+
+const downloadCsvFile = (filename, headers, rows) => {
+  const lines = [
+    headers.map(escapeCsvCell).join(","),
+    ...rows.map((r) => r.map(escapeCsvCell).join(",")),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
+
 const readAdminCache = () => {
   try {
     const raw =
@@ -60,6 +84,8 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
   const [editingId, setEditingId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const [productCategoryFilter, setProductCategoryFilter] = useState("all");
+  const [productStockFilter, setProductStockFilter] = useState("all");
+  const [userSearch, setUserSearch] = useState("");
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
   const [productVisibleCount, setProductVisibleCount] = useState(() => {
@@ -613,15 +639,122 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
     const q = productSearch.trim().toLowerCase();
     return products.filter((p) => {
       const matchesCat = productCategoryFilter === "all" || p.category === productCategoryFilter;
+      const isInStock = p.inStock !== false;
+      const matchesStock =
+        productStockFilter === "all" ||
+        (productStockFilter === "in-stock" && isInStock) ||
+        (productStockFilter === "out-of-stock" && !isInStock);
       const matchesQ =
         !q ||
         (p.name || "").toLowerCase().includes(q) ||
         (p.brand || "").toLowerCase().includes(q) ||
         (p.fabric || "").toLowerCase().includes(q) ||
         (p.category || "").toLowerCase().includes(q);
-      return matchesCat && matchesQ;
+      return matchesCat && matchesStock && matchesQ;
     });
-  }, [products, productSearch, productCategoryFilter]);
+  }, [products, productSearch, productCategoryFilter, productStockFilter]);
+
+  const customerOrderStats = useMemo(() => {
+    const map = {};
+    for (const o of orders) {
+      const email = String(o?.user?.email || "").trim().toLowerCase();
+      if (!email) continue;
+      if (!map[email]) map[email] = { count: 0, spent: 0 };
+      map[email].count += 1;
+      if (String(o.orderStatus || "").toLowerCase() !== "cancelled") {
+        map[email].spent += Number(o.totalAmount || 0);
+      }
+    }
+    return map;
+  }, [orders]);
+
+  const filteredAdminUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        (u.role || "").toLowerCase().includes(q)
+    );
+  }, [users, userSearch]);
+
+  const adminOverviewMetrics = useMemo(() => {
+    const inStockCount = products.filter((p) => p.inStock !== false).length;
+    const outOfStockProducts = products.filter((p) => p.inStock === false);
+    const pendingOrders = orders.filter((o) => (o.orderStatus || "pending").toLowerCase() === "pending").length;
+    const confirmedOrders = orders.filter((o) => (o.orderStatus || "").toLowerCase() === "confirmed").length;
+    const deliveredOrders = orders.filter((o) => (o.orderStatus || "").toLowerCase() === "delivered").length;
+    return {
+      inStockCount,
+      outOfStockCount: outOfStockProducts.length,
+      outOfStockProducts,
+      pendingOrders,
+      confirmedOrders,
+      deliveredOrders,
+    };
+  }, [products, orders]);
+
+  const exportProductsCsv = () => {
+    downloadCsvFile(
+      `indian-fashion-inventory-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Product ID", "Name", "Category", "Brand", "Fabric", "Price (INR)", "MRP (INR)", "Stock", "Sizes"],
+      filteredAdminProducts.map((p) => [
+        p._id,
+        p.name || "",
+        p.category || "",
+        p.brand || "Indian Garment",
+        p.fabric || "",
+        Number(p.price || 0),
+        Number(p.discountPrice || 0),
+        p.inStock !== false ? "In Stock" : "Sold Out",
+        Array.isArray(p.size) ? p.size.join(" | ") : String(p.size || ""),
+      ])
+    );
+    setMessage("✅ Inventory CSV exported");
+  };
+
+  const exportOrdersCsv = () => {
+    downloadCsvFile(
+      `indian-fashion-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Order ID", "Date", "Customer Name", "Email", "Phone", "City", "Pincode", "Items", "Payment", "Payment Status", "Order Status", "Total (INR)"],
+      filteredAdminOrders.map((o) => [
+        o._id,
+        o.createdAt ? new Date(o.createdAt).toLocaleDateString("en-IN") : "",
+        o.user?.name || o.shippingAddress?.fullName || "",
+        o.user?.email || "",
+        o.shippingAddress?.phone || "",
+        o.shippingAddress?.city || "",
+        o.shippingAddress?.pincode || "",
+        (o.items || []).map((it) => `${it.name} (${it.size || "Std"} x ${it.quantity || 1})`).join("; "),
+        (o.paymentMethod || "COD").toUpperCase(),
+        o.paymentStatus || "pending",
+        o.orderStatus || "pending",
+        Number(o.totalAmount || 0),
+      ])
+    );
+    setMessage("✅ Orders CSV exported");
+  };
+
+  const exportCustomersCsv = () => {
+    downloadCsvFile(
+      `indian-fashion-customers-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Customer ID", "Name", "Email", "Role", "Orders Count", "Total Order Value (INR)", "Joined Date"],
+      filteredAdminUsers.map((u) => {
+        const st = customerOrderStats[String(u.email || "").trim().toLowerCase()] || { count: 0, spent: 0 };
+        return [
+          u._id,
+          u.name || "",
+          u.email || "",
+          u.role || "user",
+          st.count,
+          st.spent,
+          u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "",
+        ];
+      })
+    );
+    setMessage("✅ Customers CSV exported");
+  };
 
   const filteredAdminOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -857,8 +990,58 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                   View Recent Orders ({orders.length})
                 </button>
                 <button className="btn-secondary" onClick={() => setTab("products")}>
-                  Manage Inventory
+                  Manage Inventory ({adminOverviewMetrics.inStockCount} In Stock)
                 </button>
+                <button type="button" className="btn-secondary" onClick={exportOrdersCsv}>
+                  ↓ Export Orders CSV
+                </button>
+              </div>
+            </div>
+
+            <div className="admin-analytics-panels">
+              <div className="quick-actions-card">
+                <h3>Recent Customer Orders</h3>
+                {orders.length === 0 ? (
+                  <p className="admin-muted-note">No customer orders recorded yet.</p>
+                ) : (
+                  <div className="admin-mini-list">
+                    {orders.slice(0, 5).map((o) => (
+                      <div key={o._id} className="admin-mini-row">
+                        <div>
+                          <strong>#{String(o._id || "").slice(-6).toUpperCase()} — {o.user?.name || o.shippingAddress?.fullName || "Customer"}</strong>
+                          <div className="sub-text">
+                            {(o.items || []).length} item(s) • {o.shippingAddress?.pincode || "384355"} • {String(o.orderStatus || "pending").toUpperCase()}
+                          </div>
+                        </div>
+                        <strong>₹{Number(o.totalAmount || 0).toLocaleString("en-IN")}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="quick-actions-card">
+                <h3>Order &amp; Stock Health</h3>
+                <div className="admin-health-metrics">
+                  <div><span>Pending Orders:</span> <strong>{adminOverviewMetrics.pendingOrders}</strong></div>
+                  <div><span>Confirmed Orders:</span> <strong>{adminOverviewMetrics.confirmedOrders}</strong></div>
+                  <div><span>Delivered Orders:</span> <strong>{adminOverviewMetrics.deliveredOrders}</strong></div>
+                  <div><span>In Stock Garments:</span> <strong>{adminOverviewMetrics.inStockCount}</strong></div>
+                  <div><span>Sold Out Garments:</span> <strong>{adminOverviewMetrics.outOfStockCount}</strong></div>
+                </div>
+                {adminOverviewMetrics.outOfStockProducts.length > 0 && (
+                  <div className="admin-low-stock-list">
+                    <strong>Marked Sold Out:</strong>
+                    {adminOverviewMetrics.outOfStockProducts.slice(0, 4).map((p) => (
+                      <div key={p._id} className="admin-mini-row">
+                        <span>{p.name}</span>
+                        <button type="button" className="btn-edit" onClick={() => toggleStock(p)}>
+                          Restock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -872,18 +1055,23 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                 <h3>Garment Inventory & Catalog</h3>
                 <p>Manage kurtas, cord sets, shirts, pants, t-shirts, track pants, shorts, pyjamas, cargo pants, fabrics, sizes, and pricing.</p>
               </div>
-              <button
-                className="btn-gold"
-                onClick={() => {
-                  resetForm();
-                  setEditingId("new");
-                  setTimeout(() => {
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }, 60);
-                }}
-              >
-                + Add New Garment
-              </button>
+              <div className="topbar-actions-group">
+                <button type="button" className="btn-secondary" onClick={exportProductsCsv}>
+                  ↓ Export CSV
+                </button>
+                <button
+                  className="btn-gold"
+                  onClick={() => {
+                    resetForm();
+                    setEditingId("new");
+                    setTimeout(() => {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }, 60);
+                  }}
+                >
+                  + Add New Garment
+                </button>
+              </div>
             </div>
 
             {/* ADD / EDIT GARMENT MODAL FORM */}
@@ -1150,6 +1338,16 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
+              <select
+                aria-label="Filter inventory by stock status"
+                className="admin-filter-select"
+                value={productStockFilter}
+                onChange={(e) => setProductStockFilter(e.target.value)}
+              >
+                <option value="all">All Stock ({products.length})</option>
+                <option value="in-stock">In Stock ({adminOverviewMetrics.inStockCount})</option>
+                <option value="out-of-stock">Sold Out ({adminOverviewMetrics.outOfStockCount})</option>
+              </select>
             </div>
 
             {/* GARMENT PRODUCTS TABLE */}
@@ -1302,8 +1500,20 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
             <div className="panel-header">
               <div>
                 <h3>Registered Customers ({users.length})</h3>
-                <p>View verified customer accounts and admin permissions.</p>
+                <p>View verified customer accounts, order activity, and admin permissions.</p>
               </div>
+              <button type="button" className="btn-secondary" onClick={exportCustomersCsv}>
+                ↓ Export Customers CSV
+              </button>
+            </div>
+            <div className="admin-filter-bar">
+              <input
+                type="text"
+                className="admin-search-input"
+                placeholder="Search customers by name, email, or role..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
             </div>
             <div className="table-wrapper">
               <table>
@@ -1311,23 +1521,28 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                   <tr>
                     <th>Customer Name</th>
                     <th>Email Address</th>
+                    <th>Orders / Spent</th>
                     <th>Account Role</th>
                     <th>Joined Date</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {users.length === 0 ? (
+                  {filteredAdminUsers.length === 0 ? (
                     <tr>
-                      <td colSpan="5" style={{ textAlign: "center", padding: "40px" }}>
-                        No registered customers found.
+                      <td colSpan="6" style={{ textAlign: "center", padding: "40px" }}>
+                        {users.length === 0 ? "No registered customers found." : "No customers match your search."}
                       </td>
                     </tr>
                   ) : (
-                    users.map((u) => {
+                    filteredAdminUsers.map((u) => {
                       const isCurrentAdmin =
                         (user?._id && u._id === user._id) ||
                         (user?.email && u.email?.toLowerCase() === user.email.toLowerCase());
+                      const stats = customerOrderStats[String(u.email || "").trim().toLowerCase()] || {
+                        count: 0,
+                        spent: 0,
+                      };
                       return (
                       <tr key={u._id}>
                         <td data-label="Name">
@@ -1336,6 +1551,14 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                         <td data-label="Email">
                           <div className="cell-value">
                             <span className="user-email-text">{u.email}</span>
+                          </div>
+                        </td>
+                        <td data-label="Orders">
+                          <div className="cell-value">
+                            <strong>{stats.count} order{stats.count === 1 ? "" : "s"}</strong>
+                            {stats.spent > 0 && (
+                              <span className="sub-text">₹{stats.spent.toLocaleString("en-IN")}</span>
+                            )}
                           </div>
                         </td>
                         <td data-label="Role">
@@ -1386,14 +1609,19 @@ function AdminDashboard({ user, onLogout, onSwitchToStore }) {
                 <h3>Customer Orders ({orders.length})</h3>
                 <p>Track order dispatch, address details, and payment verification.</p>
               </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={loading}
-                onClick={testStoreEmail}
-              >
-                📧 Test Store Gmail
-              </button>
+              <div className="topbar-actions-group">
+                <button type="button" className="btn-secondary" onClick={exportOrdersCsv}>
+                  ↓ Export Orders CSV
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={loading}
+                  onClick={testStoreEmail}
+                >
+                  📧 Test Store Gmail
+                </button>
+              </div>
             </div>
             <div className="admin-filter-bar">
               <input

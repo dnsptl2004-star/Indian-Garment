@@ -1,105 +1,99 @@
 import express from "express";
 import multer from "multer";
-import path from "path";
 import User from "../models/User.js";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
 import Address from "../models/Address.js";
 
-const router = express.Router();
+const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/");
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_IMAGE_MIMES.has(String(file?.mimetype || "").toLowerCase())) {
+      return cb(new Error("Only JPEG, PNG, and WebP images are allowed"));
+    }
+    return cb(null, true);
   },
-  filename: (req, file, cb) => {
-    cb(null, Date.now() + path.extname(file.originalname));
-  },
-});
-const upload = multer({ storage });
-
-router.get("/summary", async (req, res) => {
-  try {
-    const users = await User.countDocuments();
-    const products = await Product.countDocuments();
-    const orders = await Order.countDocuments();
-    const revenueData = await Order.find();
-    const revenue = revenueData.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
-    res.json({ users, products, orders, revenue });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
 });
 
-router.get("/users", async (req, res) => {
-  try {
-    const users = await User.find().sort({ createdAt: -1 });
-    res.json(users);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+export function createAdminRouter({ protect, adminOnly } = {}) {
+  const router = express.Router();
 
-router.get("/products", async (req, res) => {
-  try {
-    const products = await Product.find().sort({ createdAt: -1 });
-    res.json(products);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  const requireAdmin = [
+    typeof protect === "function"
+      ? protect
+      : (_req, res) => res.status(401).json({ error: "Authentication middleware required" }),
+    typeof adminOnly === "function"
+      ? adminOnly
+      : (_req, res) => res.status(403).json({ error: "Admin authorization required" }),
+  ];
 
-router.get("/orders", async (req, res) => {
-  try {
-    const orders = await Order.find().sort({ createdAt: -1 });
-    res.json(orders);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  router.use(...requireAdmin);
 
-router.get("/addresses", async (req, res) => {
-  try {
-    const addresses = await Address.find().sort({ createdAt: -1 });
-    res.json(addresses);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  router.get("/summary", async (_req, res) => {
+    try {
+      const [users, products, orders, revenueAgg] = await Promise.all([
+        User.countDocuments(),
+        Product.countDocuments(),
+        Order.countDocuments(),
+        Order.aggregate([
+          { $match: { orderStatus: "delivered" } },
+          { $group: { _id: null, total: { $sum: "$totalAmount" } } },
+        ]),
+      ]);
+      res.json({ users, products, orders, revenue: revenueAgg[0]?.total || 0 });
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
 
-router.post("/products", async (req, res) => {
-  try {
-    const product = await Product.create(req.body);
-    res.status(201).json(product);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  router.get("/users", async (_req, res) => {
+    try {
+      const users = await User.find().select("-password").sort({ createdAt: -1 }).lean();
+      res.json(users);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
 
-router.post("/upload", upload.single("image"), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: "No file uploaded" });
-  }
-  const publicPath = `/uploads/${req.file.filename}`;
-  res.json({ imageUrl: publicPath });
-});
+  router.get("/products", async (_req, res) => {
+    try {
+      const products = await Product.find().sort({ createdAt: -1 }).lean();
+      res.json(products);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
 
-router.put("/products/:id", async (req, res) => {
-  try {
-    const product = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true });
-    res.json(product);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  router.get("/orders", async (_req, res) => {
+    try {
+      const orders = await Order.find().sort({ createdAt: -1 }).lean();
+      res.json(orders);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
 
-router.delete("/products/:id", async (req, res) => {
-  try {
-    await Product.findByIdAndDelete(req.params.id);
-    res.json({ message: "Deleted" });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  router.get("/addresses", async (_req, res) => {
+    try {
+      const addresses = await Address.find().sort({ createdAt: -1 }).lean();
+      res.json(addresses);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
 
-export default router;
+  router.post("/upload", upload.single("image"), (req, res) => {
+    if (!req.file?.buffer) {
+      return res.status(400).json({ error: "No image uploaded" });
+    }
+    const dataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`;
+    return res.json({ imageUrl: dataUrl });
+  });
+
+  return router;
+}
+
+export default createAdminRouter();

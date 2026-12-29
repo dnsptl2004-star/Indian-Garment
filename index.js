@@ -8,6 +8,7 @@ import crypto from "crypto";
 import zlib from "zlib";
 import { fileURLToPath } from "url";
 import compression from "compression";
+import multer from "multer";
 
 let sharpLib = null;
 try {
@@ -454,56 +455,133 @@ const startDbKeepAlive = () => {
   }, 120000);
 };
 
-const isAllowedOrigin = (origin) => {
+const isProduction = process.env.NODE_ENV === "production";
+const isTestRuntime =
+  process.env.NODE_ENV === "test" || process.argv.some((a) => a.includes("--test"));
+const configuredJwtSecret = String(process.env.JWT_SECRET || "").trim();
+const WEAK_SECRETS = new Set(["secret123", "changeme", "jwt_secret", "your_jwt_secret", "secret"]);
+const effectiveJwtSecret =
+  configuredJwtSecret && !WEAK_SECRETS.has(configuredJwtSecret.toLowerCase())
+    ? configuredJwtSecret
+    : !isProduction
+      ? crypto.randomBytes(32).toString("hex")
+      : "";
+
+if (!effectiveJwtSecret || (configuredJwtSecret && WEAK_SECRETS.has(configuredJwtSecret.toLowerCase()))) {
+  console.warn(
+    isProduction
+      ? "❌ CRITICAL SECURITY: Missing or weak JWT_SECRET in production; authentication endpoints are disabled."
+      : "⚠️ JWT_SECRET not set or weak; using ephemeral cryptographically random session secret."
+  );
+}
+
+const sendServerError = (res, label, err) => {
+  console.error(`[${label}] error:`, err?.message || err);
+  return res.status(500).json({ error: "Internal server error. Please try again shortly." });
+};
+
+const escapeRegex = (str = "") => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const ALLOWED_ORDER_STATUSES = new Set(["pending", "confirmed", "shipped", "delivered", "cancelled"]);
+const ALLOWED_PAYMENT_STATUSES = new Set(["pending", "paid", "failed", "cancelled"]);
+const ALLOWED_UPLOAD_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+
+const uploadMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_UPLOAD_MIMES.has(String(file?.mimetype || "").toLowerCase())) {
+      return cb(new Error("Only JPEG, PNG, and WebP images are allowed"));
+    }
+    return cb(null, true);
+  },
+});
+
+const isSafeImageSource = (val) => {
+  const s = String(val || "").trim();
+  if (!s) return false;
+  if (s.startsWith("/api/products/")) return true;
+  if (/^https?:\/\//i.test(s)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return true;
+  return false;
+};
+
+export const isAllowedOrigin = (origin) => {
   if (!origin) return false;
+  const normalized = String(origin).trim();
+  const extraOrigins = String(process.env.CORS_ORIGIN || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
   if (
-    origin === "https://indiangarment.vercel.app" ||
-    origin === "https://client-ruddy-rho.vercel.app" ||
-    origin === "capacitor://localhost" ||
-    origin === "ionic://localhost"
+    normalized === "https://indiangarment.vercel.app" ||
+    normalized === "https://www.indiangarment.vercel.app" ||
+    normalized === "https://client-ruddy-rho.vercel.app" ||
+    normalized === "capacitor://localhost" ||
+    normalized === "ionic://localhost" ||
+    extraOrigins.includes(normalized)
   ) {
     return true;
   }
   return (
-    /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
-    /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin) ||
-    /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)
+    /^https?:\/\/localhost(:\d+)?$/.test(normalized) ||
+    /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(normalized) ||
+    /^https:\/\/client-[a-z0-9-]+-dnsptl2004-3207s-projects\.vercel\.app$/.test(normalized)
   );
 };
 
-// CORS middleware supporting Vercel prod/previews, Capacitor Android (https://localhost), iOS, and local dev
+// Strict CORS middleware: allow only trusted storefront, preview, Capacitor app, and local dev origins
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  res.setHeader(
-    "Access-Control-Allow-Origin",
-    isAllowedOrigin(origin) ? origin : "https://indiangarment.vercel.app"
-  );
   res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma, Expires");
-  res.setHeader("Access-Control-Allow-Credentials", "true");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+
+  if (origin) {
+    if (!isAllowedOrigin(origin)) {
+      if (req.method === "OPTIONS") {
+        return res.status(403).json({ error: "Origin not allowed" });
+      }
+      return next();
+    }
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma, Expires");
+  }
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
 
-  next();
+  return next();
 });
 
-const JWT_SECRET = process.env.JWT_SECRET || "secret123";
+export const getJwtSecret = () => effectiveJwtSecret;
 
-const makeToken = (user) =>
-  jwt.sign({ id: user._id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+const makeToken = (user) => {
+  if (!effectiveJwtSecret) {
+    throw new Error("Server authentication is not configured");
+  }
+  return jwt.sign({ id: user._id, email: user.email, role: user.role }, effectiveJwtSecret, {
+    expiresIn: "7d",
+  });
+};
 
 const protect = (req, res, next) => {
   try {
+    if (!effectiveJwtSecret) {
+      return res.status(503).json({ error: "Server authentication is not configured" });
+    }
     const token = req.headers.authorization?.split(" ")[1];
     if (!token) return res.status(401).json({ error: "No token" });
-    req.user = jwt.verify(token, JWT_SECRET);
-    next();
+    const decoded = jwt.verify(token, effectiveJwtSecret);
+    if (!decoded?.id || !decoded?.email) {
+      return res.status(401).json({ error: "Invalid token" });
+    }
+    req.user = decoded;
+    return next();
   } catch {
-    res.status(401).json({ error: "Invalid token" });
+    return res.status(401).json({ error: "Invalid token" });
   }
 };
 
@@ -512,11 +590,12 @@ const adminOnly = (req, res, next) => {
   next();
 };
 
-const isOwnerOrAdmin = (req, email) => {
-  if (!req.user) return false;
+export const isOwnerOrAdmin = (req, email) => {
+  if (!req?.user?.id || !req?.user?.email) return false;
   if (req.user.role === "admin") return true;
-  if (!req.user.email) return true; // Legacy token fallback
-  return req.user.email.toLowerCase() === String(email || "").trim().toLowerCase();
+  const target = String(email || "").trim().toLowerCase();
+  if (!target) return false;
+  return String(req.user.email).trim().toLowerCase() === target;
 };
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
@@ -586,6 +665,7 @@ app.get("/health", (req, res) => {
     status: "ok",
     dbConnected: mongoose.connection.readyState === 1,
     mongoUriConfigured: Boolean(String(process.env.MONGO_URI || process.env.MONGO_URL || "").trim()),
+    jwtConfigured: Boolean(effectiveJwtSecret),
     merchantSyncConfigured: isMerchantSyncConfigured(),
     emailConfigured: isEmailConfigured(),
     emailProvider: getEmailProviderName(),
@@ -609,21 +689,25 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 app.post("/api/register", authRateLimiter, async (req, res) => {
   try {
-    const { name, username, email, password } = req.body;
+    const { name, username, email, password } = req.body || {};
     const finalName = String(name || username || "").trim();
     const normalizedEmail = String(email || "").trim().toLowerCase();
-    if (!finalName || !normalizedEmail || !password) {
+    const rawPassword = String(password || "");
+    if (!finalName || !normalizedEmail || !rawPassword) {
       return res.status(400).json({ error: "All fields required" });
     }
-    if (!EMAIL_REGEX.test(normalizedEmail)) {
+    if (finalName.length < 2 || finalName.length > 80) {
+      return res.status(400).json({ error: "Name must be between 2 and 80 characters" });
+    }
+    if (!EMAIL_REGEX.test(normalizedEmail) || normalizedEmail.length > 150) {
       return res.status(400).json({ error: "Please enter a valid email address" });
     }
-    if (String(password).length < 6) {
-      return res.status(400).json({ error: "Password must be at least 6 characters" });
+    if (rawPassword.length < 6 || rawPassword.length > 128) {
+      return res.status(400).json({ error: "Password must be between 6 and 128 characters" });
     }
     const [existingUser, hashed] = await Promise.all([
       User.findOne({ email: normalizedEmail }).select("_id").lean(),
-      bcrypt.hash(password, 8),
+      bcrypt.hash(rawPassword, 12),
     ]);
     if (existingUser) return res.status(409).json({ error: "Email already exists" });
 
@@ -631,14 +715,14 @@ app.post("/api/register", authRateLimiter, async (req, res) => {
     invalidateCache("admin-users");
     invalidateCache("admin-summary");
     res.json({ message: "Registered", token: makeToken(user), user: { _id: user._id, name: user.name, email: user.email, role: user.role } });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "register", err); }
 });
 
 app.post("/api/login", authRateLimiter, async (req, res) => {
   try {
-    const email = (req.body.email || "").trim().toLowerCase();
-    const { password } = req.body;
-    if (!email || !password) {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+    if (!email || !password || password.length > 128) {
       return res.status(400).json({ error: "Email and password are required" });
     }
     const memoKey = `user-${email}`;
@@ -656,7 +740,7 @@ app.post("/api/login", authRateLimiter, async (req, res) => {
     if (!(await bcrypt.compare(password, user.password)))
       return res.status(401).json({ error: "Invalid credentials" });
     res.json({ message: "Login successful", token: makeToken(user), user: { _id: user._id, name: user.name, email: user.email, role: user.role } });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "login", err); }
 });
 
 app.post("/api/auth/google", authRateLimiter, async (req, res) => {
@@ -719,7 +803,7 @@ app.post("/api/auth/google", authRateLimiter, async (req, res) => {
       user: { _id: user._id, name: user.name, email: user.email, role: user.role, avatar: user.avatar },
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendServerError(res, "api", err);
   }
 });
 
@@ -790,35 +874,37 @@ app.get("/api/products", async (req, res) => {
     const formatted = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
     entry = setCachedResponse(cacheKey, formatted);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "products", err); }
 });
 
 // ✅ Product Search
 app.get("/api/products/search", async (req, res) => {
   try {
-    const q = (req.query.q || "").trim();
+    const q = String(req.query.q || "").trim().slice(0, 80);
     if (!q) return res.json({ products: [], total: 0 });
 
     const baseUrl = getRequestBaseUrl(req);
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 20;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
     const cacheKey = `products-search:${baseUrl}:${q.toLowerCase()}:${page}:${limit}`;
 
     const cached = getCachedResponse(cacheKey);
     if (cached) return sendCachedEntry(req, res, cached);
 
+    const safePattern = escapeRegex(q);
     const searchQuery = {
       $or: [
-        { name: { $regex: q, $options: "i" } },
-        { category: { $regex: q, $options: "i" } },
-        { brand: { $regex: q, $options: "i" } },
+        { name: { $regex: safePattern, $options: "i" } },
+        { category: { $regex: safePattern, $options: "i" } },
+        { brand: { $regex: safePattern, $options: "i" } },
+        { fabric: { $regex: safePattern, $options: "i" } },
       ],
     };
 
     const [products, total] = await Promise.all([
       Product.find(searchQuery)
-        .select("_id name category price discountPrice img images inStock ratings reviews updatedAt")
+        .select("_id name category price discountPrice fabric img images inStock ratings reviews updatedAt")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -834,7 +920,7 @@ app.get("/api/products/search", async (req, res) => {
     };
     const entry = setCachedResponse(cacheKey, response);
     return sendCachedEntry(req, res, entry);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "products-search", err); }
 });
 
 // ✅ Single Product Lookup (used by direct share links when product is not yet cached)
@@ -854,7 +940,7 @@ app.get("/api/products/:id", async (req, res) => {
     }
     return res.json(formatProductForResponse(product, baseUrl));
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return sendServerError(res, "api", err);
   }
 });
 
@@ -879,7 +965,7 @@ app.get("/api/admin/products", protect, adminOnly, async (req, res) => {
       pages: Math.ceil(total / limit),
     });
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 const sanitizeProductImagesPayload = (rawImg, rawImages, existingSources = [], productId = "") => {
@@ -891,7 +977,7 @@ const sanitizeProductImagesPayload = (rawImg, rawImages, existingSources = [], p
       const idx = m && m[1] ? Math.max(0, parseInt(m[1], 10) || 0) : 0;
       return existingSources[idx] || "";
     }
-    return str;
+    return isSafeImageSource(str) ? str : "";
   };
 
   const merged = [];
@@ -911,6 +997,42 @@ const sanitizeProductImagesPayload = (rawImg, rawImages, existingSources = [], p
     img: capped[0] || primaryResolved || "https://via.placeholder.com/400x500",
     images: capped,
   };
+};
+
+const sanitizeAdminProductFields = (body = {}, { requireCore = false } = {}) => {
+  const out = {};
+  if (body.name !== undefined || requireCore) {
+    const name = String(body.name || "").trim();
+    if (requireCore && !name) return { error: "Product name is required" };
+    if (name.length > 160) return { error: "Product name cannot exceed 160 characters" };
+    if (name) out.name = name;
+  }
+  if (body.price !== undefined || requireCore) {
+    const numPrice = Number(body.price);
+    if (!Number.isFinite(numPrice) || numPrice < 0 || (requireCore && numPrice <= 0)) {
+      return { error: "Product price must be a valid positive number" };
+    }
+    out.price = numPrice;
+  }
+  if (body.discountPrice !== undefined) {
+    const numMrp = body.discountPrice === "" ? 0 : Number(body.discountPrice);
+    if (!Number.isFinite(numMrp) || numMrp < 0) {
+      return { error: "Discount/MRP price must be zero or positive" };
+    }
+    out.discountPrice = numMrp;
+  }
+  if (body.category !== undefined) out.category = String(body.category || "Kurta").trim().slice(0, 60);
+  if (body.brand !== undefined) out.brand = String(body.brand || "").trim().slice(0, 80);
+  if (body.fabric !== undefined) out.fabric = String(body.fabric || "").trim().slice(0, 80);
+  if (body.sku !== undefined) out.sku = String(body.sku || "").trim().slice(0, 60);
+  if (body.description !== undefined) out.description = String(body.description || "").trim().slice(0, 2000);
+  if (body.inStock !== undefined) out.inStock = Boolean(body.inStock);
+  if (Array.isArray(body.size)) {
+    out.size = [...new Set(body.size.map((s) => String(s || "").trim()).filter(Boolean))].slice(0, 20);
+  }
+  if (body.img !== undefined) out.img = body.img;
+  if (body.images !== undefined) out.images = body.images;
+  return { data: out };
 };
 
 const triggerMerchantProductSync = (product, action = "update") => {
@@ -945,11 +1067,38 @@ const triggerMerchantProductDelete = (product) => {
   });
 };
 
+app.post("/api/admin/upload", protect, adminOnly, (req, res) => {
+  uploadMiddleware.single("image")(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      return res.status(400).json({ error: uploadErr.message || "Invalid upload" });
+    }
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({ error: "No image file provided" });
+    }
+    try {
+      let buffer = req.file.buffer;
+      let mime = String(req.file.mimetype || "image/jpeg").toLowerCase();
+      if (sharpLib) {
+        buffer = await sharpLib(buffer)
+          .rotate()
+          .resize({ width: 1000, withoutEnlargement: true })
+          .webp({ quality: 82 })
+          .toBuffer();
+        mime = "image/webp";
+      }
+      const dataUrl = `data:${mime};base64,${buffer.toString("base64")}`;
+      return res.json({ imageUrl: dataUrl });
+    } catch (err) {
+      return sendServerError(res, "admin-upload", err);
+    }
+  });
+});
+
 app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
   try {
-    const createData = { ...req.body };
-    delete createData.color;
-    delete createData.occasion;
+    const validated = sanitizeAdminProductFields(req.body, { requireCore: true });
+    if (validated.error) return res.status(400).json({ error: validated.error });
+    const createData = { ...validated.data };
     const normalizedMedia = sanitizeProductImagesPayload(createData.img, createData.images);
     createData.img = normalizedMedia.img;
     createData.images = normalizedMedia.images;
@@ -963,15 +1112,15 @@ app.post("/api/admin/products", protect, adminOnly, async (req, res) => {
     triggerMerchantProductSync(product, "create");
     scheduleVercelDeployRebuild("product-create");
     res.status(201).json(responseDoc);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "admin-create-product", err); }
 });
 
 app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid product ID" });
-    const updateData = { ...req.body };
-    delete updateData.color;
-    delete updateData.occasion;
+    const validated = sanitizeAdminProductFields(req.body, { requireCore: false });
+    if (validated.error) return res.status(400).json({ error: validated.error });
+    const updateData = { ...validated.data };
 
     const needsExistingSources =
       (typeof updateData.img === "string" && updateData.img.includes(`/api/products/${req.params.id}/image`)) ||
@@ -1014,7 +1163,7 @@ app.put("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
     triggerMerchantProductSync(product, "update");
     scheduleVercelDeployRebuild("product-update");
     res.json(responseDoc);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "admin-update-product", err); }
 });
 
 app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
@@ -1031,7 +1180,7 @@ app.delete("/api/admin/products/:id", protect, adminOnly, async (req, res) => {
       scheduleVercelDeployRebuild("product-delete");
     }
     res.json({ message: "Product deleted" });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.post("/api/admin/merchant-sync", protect, adminOnly, async (req, res) => {
@@ -1043,7 +1192,7 @@ app.post("/api/admin/merchant-sync", protect, adminOnly, async (req, res) => {
     }
     res.json(summary);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendServerError(res, "api", err);
   }
 });
 
@@ -1056,37 +1205,81 @@ app.get("/api/checkout/addresses/:email", protect, async (req, res) => {
     let entry = getCachedResponse(cacheKey);
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
 
-    const data = await Address.find({ userEmail: req.params.email }).sort({ createdAt: -1 }).lean();
+    const data = await Address.find({ userEmail: email }).sort({ createdAt: -1 }).lean();
     entry = setCachedResponse(cacheKey, data, USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "get-addresses", err); }
 });
 
 app.post("/api/checkout/addresses", protect, async (req, res) => {
   try {
-    const email = (req.body.userEmail || req.user?.email || "").trim().toLowerCase();
+    const email = (req.body?.userEmail || req.user?.email || "").trim().toLowerCase();
     if (!email || !isOwnerOrAdmin(req, email)) return res.status(403).json({ error: "Access denied" });
-    const address = await Address.create({ ...req.body, userEmail: email });
+    const fullName = String(req.body?.fullName || "").trim().slice(0, 80);
+    const phone = String(req.body?.phone || "").replace(/\D/g, "").slice(-10);
+    const line1 = String(req.body?.line1 || "").trim().slice(0, 200);
+    const line2 = String(req.body?.line2 || "").trim().slice(0, 200);
+    const city = String(req.body?.city || "").trim().slice(0, 80);
+    const state = String(req.body?.state || "Gujarat").trim().slice(0, 80);
+    const pincode = String(req.body?.pincode || "").trim().slice(0, 6);
+    if (!fullName || !/^\d{10}$/.test(phone) || !line1 || !city || !/^\d{6}$/.test(pincode)) {
+      return res.status(400).json({ error: "Valid name, 10-digit phone, address, city, and 6-digit pincode are required" });
+    }
+    const address = await Address.create({
+      userEmail: email,
+      fullName,
+      phone,
+      line1,
+      line2,
+      city,
+      state,
+      pincode,
+      landmark: String(req.body?.landmark || "").trim().slice(0, 120),
+      lat: Number.isFinite(Number(req.body?.lat)) ? Number(req.body.lat) : undefined,
+      lng: Number.isFinite(Number(req.body?.lng)) ? Number(req.body.lng) : undefined,
+      mapUrl:
+        typeof req.body?.mapUrl === "string" && /^https?:\/\//i.test(req.body.mapUrl.trim())
+          ? req.body.mapUrl.trim().slice(0, 400)
+          : "",
+    });
     invalidateCache(`addresses:${email}`);
     invalidateCache("admin-addresses");
     res.json(address);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "create-address", err); }
+});
+
+app.delete("/api/checkout/addresses/:id", protect, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid address ID" });
+    const addr = await Address.findById(req.params.id);
+    if (!addr) return res.status(404).json({ error: "Address not found" });
+    if (!isOwnerOrAdmin(req, addr.userEmail)) return res.status(403).json({ error: "Access denied" });
+    await Address.findByIdAndDelete(req.params.id);
+    if (addr.userEmail) invalidateCache(`addresses:${addr.userEmail.trim().toLowerCase()}`);
+    invalidateCache("admin-addresses");
+    return res.json({ message: "Address deleted", id: req.params.id });
+  } catch (err) { return sendServerError(res, "delete-address", err); }
 });
 
 // ✅ Orders - GET
 app.get("/api/checkout/orders/:email", protect, async (req, res) => {
   try {
-    const email = req.params.email || req.query.email;
+    const rawEmail = String(req.params.email || req.query.email || "").trim();
+    const email = rawEmail.toLowerCase();
     if (!email) return res.status(400).json({ error: "Email required" });
     if (!isOwnerOrAdmin(req, email)) return res.status(403).json({ error: "Access denied" });
-    const cacheKey = `orders:${email.trim().toLowerCase()}`;
+    const cacheKey = `orders:${email}`;
     let entry = getCachedResponse(cacheKey);
     if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
 
-    const orders = await Order.find({ "user.email": email }).sort({ createdAt: -1 }).lean();
+    const orders = await Order.find({
+      "user.email": rawEmail === email ? email : { $in: [email, rawEmail] },
+    })
+      .sort({ createdAt: -1 })
+      .lean();
     entry = setCachedResponse(cacheKey, orders, USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "get-orders", err); }
 });
 
 // ✅ Orders - CREATE (with server-side product price, stock, quantity, pincode & coupon verification)
@@ -1109,6 +1302,17 @@ export const createOrderHandler = (deps = {}) => async (req, res) => {
       return res.status(400).json({ error: "Complete shipping address is required" });
     }
 
+    const rawPhoneDigits = String(shippingAddress.phone || "").replace(/\D/g, "");
+    const cleanPhone =
+      rawPhoneDigits.length === 12 && rawPhoneDigits.startsWith("91")
+        ? rawPhoneDigits.slice(2)
+        : rawPhoneDigits.length === 11 && rawPhoneDigits.startsWith("0")
+          ? rawPhoneDigits.slice(1)
+          : rawPhoneDigits;
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      return res.status(400).json({ error: "Please enter a valid 10-digit Indian mobile number" });
+    }
+
     const deliveryCheck = validateOrderDeliveryPincode(shippingAddress.pincode);
     if (!deliveryCheck.ok) {
       return res.status(400).json({
@@ -1121,33 +1325,48 @@ export const createOrderHandler = (deps = {}) => async (req, res) => {
     if (normalizedMethod === "upi") {
       return res.status(400).json({ error: "UPI payment is disabled. Please use Cash on Delivery (COD)." });
     }
+    if (normalizedMethod !== "cod") {
+      return res.status(400).json({ error: "Only Cash on Delivery (COD) is supported." });
+    }
 
     const validIds = items.map((i) => i.product || i._id).filter(isValidObjectId);
-    const dbProducts = validIds.length
-      ? await ProductModel.find({ _id: { $in: validIds } }).select("_id name price inStock brand").lean()
-      : [];
+    if (validIds.length !== items.length) {
+      return res.status(400).json({ error: "Invalid product reference in cart. Please refresh your bag." });
+    }
+    const dbProducts = await ProductModel.find({ _id: { $in: validIds } })
+      .select("_id name price inStock brand fabric size img")
+      .lean();
     const productMap = new Map(dbProducts.map((p) => [String(p._id), p]));
 
     const processedItems = [];
     for (const item of items) {
       const pid = String(item.product || item._id || "");
       const dbProd = productMap.get(pid);
-      if (dbProd && dbProd.inStock === false) {
+      if (!dbProd) {
+        return res.status(400).json({
+          error: `"${String(item.name || "Garment")}" is no longer in our catalog. Please update your bag.`,
+        });
+      }
+      if (dbProd.inStock === false) {
         return res.status(400).json({ error: `"${dbProd.name}" is currently out of stock` });
       }
       const qty = Math.max(1, Math.min(20, parseInt(item.quantity || item.count || 1, 10) || 1));
-      const unitPrice = dbProd ? Number(dbProd.price || 0) : Math.max(0, Number(item.price || 0));
+      const unitPrice = Math.max(0, Number(dbProd.price || 0));
       const chosenSize = Array.isArray(item.size) ? (item.size[0] || "Standard") : (item.size || "Standard");
 
       processedItems.push({
-        product: isValidObjectId(pid) ? pid : undefined,
-        name: dbProd?.name || item.name || "Garment",
+        product: pid,
+        name: dbProd.name,
         price: unitPrice,
-        img: typeof item.img === "string" && !item.img.startsWith("data:image/") ? item.img : "",
-        size: String(chosenSize),
-        fabric: item.fabric || "",
-        color: item.color || "",
-        brand: dbProd?.brand || item.brand || "Indian Garment",
+        img:
+          typeof dbProd.img === "string" && !dbProd.img.startsWith("data:image/")
+            ? dbProd.img
+            : typeof item.img === "string" && !item.img.startsWith("data:image/") && isSafeImageSource(item.img)
+              ? item.img
+              : "",
+        size: String(chosenSize).slice(0, 30),
+        fabric: dbProd.fabric || String(item.fabric || "").slice(0, 60),
+        brand: dbProd.brand || "Indian Garment",
         quantity: qty,
         count: qty,
       });
@@ -1158,11 +1377,19 @@ export const createOrderHandler = (deps = {}) => async (req, res) => {
     const totalAmount = Math.max(0, subTotal - discountAmount);
 
     const cleanShipping = {
-      ...shippingAddress,
+      fullName: String(shippingAddress.fullName || "").trim().slice(0, 80),
+      phone: cleanPhone,
+      line1: String(shippingAddress.line1 || "").trim().slice(0, 200),
+      line2: String(shippingAddress.line2 || "").trim().slice(0, 200),
+      city: String(shippingAddress.city || "").trim().slice(0, 80),
+      state: String(shippingAddress.state || "Gujarat").trim().slice(0, 80),
       pincode: deliveryCheck.pincode,
+      landmark: String(shippingAddress.landmark || "").trim().slice(0, 120),
+      lat: Number.isFinite(Number(shippingAddress.lat)) ? Number(shippingAddress.lat) : undefined,
+      lng: Number.isFinite(Number(shippingAddress.lng)) ? Number(shippingAddress.lng) : undefined,
       mapUrl:
         typeof shippingAddress.mapUrl === "string" && /^https?:\/\//i.test(shippingAddress.mapUrl.trim())
-          ? shippingAddress.mapUrl.trim()
+          ? shippingAddress.mapUrl.trim().slice(0, 400)
           : Number.isFinite(Number(shippingAddress.lat)) && Number.isFinite(Number(shippingAddress.lng))
             ? `https://www.google.com/maps?q=${Number(shippingAddress.lat)},${Number(shippingAddress.lng)}`
             : "",
@@ -1214,7 +1441,7 @@ export const createOrderHandler = (deps = {}) => async (req, res) => {
 
     return res.json({ ...orderObj, notifications: notifications || timeoutFallback });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return sendServerError(res, "create-order", err);
   }
 };
 
@@ -1231,7 +1458,7 @@ app.post("/api/admin/test-email", protect, adminOnly, async (_req, res) => {
     });
     res.json({ target, targets, emailConfigured: isEmailConfigured(), result });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendServerError(res, "api", err);
   }
 });
 
@@ -1256,7 +1483,7 @@ app.delete("/api/checkout/orders/:id", protect, async (req, res) => {
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
     res.json({ message: "Order cancelled successfully" });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 // ✅ Shop Visit Requests - Public booking with rate limit, honeypot & strict validation
@@ -1300,7 +1527,7 @@ app.post("/api/visit-requests", visitRateLimiter, async (req, res) => {
       visitRequest: { ...visitDoc.toObject(), emailSent, emailError },
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendServerError(res, "api", err);
   }
 });
 
@@ -1328,7 +1555,7 @@ app.get("/api/admin/bootstrap", protect, adminOnly, async (req, res) => {
       );
     });
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 // ✅ Admin routes - cached with instant invalidation
@@ -1340,7 +1567,7 @@ app.get("/api/admin/summary", protect, adminOnly, async (req, res) => {
     const summary = await computeAdminSummary();
     entry = setCachedResponse("admin-summary", summary);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.get("/api/admin/users", protect, adminOnly, async (req, res) => {
@@ -1351,7 +1578,7 @@ app.get("/api/admin/users", protect, adminOnly, async (req, res) => {
     const users = await User.find().select("-password").sort({ createdAt: -1 }).lean();
     entry = setCachedResponse("admin-users", users, USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.patch("/api/admin/users/:id/role", protect, adminOnly, async (req, res) => {
@@ -1364,7 +1591,7 @@ app.patch("/api/admin/users/:id/role", protect, adminOnly, async (req, res) => {
     clearMemo(`user-${user.email}`);
     invalidateCache("admin-users");
     res.json(user);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.delete("/api/admin/users/:id", protect, adminOnly, async (req, res) => {
@@ -1386,7 +1613,7 @@ app.delete("/api/admin/users/:id", protect, adminOnly, async (req, res) => {
     invalidateCache("admin-addresses");
     invalidateCache("admin-summary");
     res.json({ message: "User deleted", id: req.params.id });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.get("/api/admin/orders", protect, adminOnly, async (req, res) => {
@@ -1397,7 +1624,7 @@ app.get("/api/admin/orders", protect, adminOnly, async (req, res) => {
     const orders = await fetchAdminOrders();
     entry = setCachedResponse("admin-orders", orders, USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.get("/api/admin/addresses", protect, adminOnly, async (req, res) => {
@@ -1408,23 +1635,38 @@ app.get("/api/admin/addresses", protect, adminOnly, async (req, res) => {
     const addresses = await Address.find().sort({ createdAt: -1 }).lean();
     entry = setCachedResponse("admin-addresses", addresses || [], USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.patch("/api/admin/orders/:id/status", protect, adminOnly, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid order ID" });
-    const { paymentStatus, orderStatus } = req.body;
+    const { paymentStatus, orderStatus } = req.body || {};
     const update = {};
-    if (paymentStatus !== undefined) update.paymentStatus = paymentStatus;
-    if (orderStatus !== undefined) update.orderStatus = orderStatus;
+    if (paymentStatus !== undefined) {
+      const normalizedPayment = String(paymentStatus).trim().toLowerCase();
+      if (!ALLOWED_PAYMENT_STATUSES.has(normalizedPayment)) {
+        return res.status(400).json({ error: "Invalid payment status" });
+      }
+      update.paymentStatus = normalizedPayment;
+    }
+    if (orderStatus !== undefined) {
+      const normalizedOrder = String(orderStatus).trim().toLowerCase();
+      if (!ALLOWED_ORDER_STATUSES.has(normalizedOrder)) {
+        return res.status(400).json({ error: "Invalid order status" });
+      }
+      update.orderStatus = normalizedOrder;
+    }
+    if (!Object.keys(update).length) {
+      return res.status(400).json({ error: "No valid status updates provided" });
+    }
     const order = await Order.findByIdAndUpdate(req.params.id, { $set: update }, { new: true }).lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
     if (order.user?.email) invalidateCache(`orders:${order.user.email.trim().toLowerCase()}`);
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
     res.json(order);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "admin-order-status", err); }
 });
 
 app.delete("/api/admin/orders/:id", protect, adminOnly, async (req, res) => {
@@ -1436,7 +1678,7 @@ app.delete("/api/admin/orders/:id", protect, adminOnly, async (req, res) => {
     invalidateCache("admin-orders");
     invalidateCache("admin-summary");
     res.json({ message: "Order deleted", id: req.params.id });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.get("/api/admin/visit-requests", protect, adminOnly, async (req, res) => {
@@ -1447,7 +1689,7 @@ app.get("/api/admin/visit-requests", protect, adminOnly, async (req, res) => {
     const requests = await VisitRequest.find().sort({ createdAt: -1 }).lean();
     entry = setCachedResponse("admin-visit-requests", requests || [], USER_CACHE_TTL);
     return sendCachedEntry(req, res, entry, { noStore: true });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.patch("/api/admin/visit-requests/:id/status", protect, adminOnly, async (req, res) => {
@@ -1465,7 +1707,7 @@ app.patch("/api/admin/visit-requests/:id/status", protect, adminOnly, async (req
     if (!updated) return res.status(404).json({ error: "Visit request not found" });
     invalidateCache("admin-visit-requests");
     res.json(updated);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.delete("/api/admin/visit-requests/:id", protect, adminOnly, async (req, res) => {
@@ -1475,7 +1717,7 @@ app.delete("/api/admin/visit-requests/:id", protect, adminOnly, async (req, res)
     if (!deleted) return res.status(404).json({ error: "Visit request not found" });
     invalidateCache("admin-visit-requests");
     res.json({ message: "Visit request deleted", id: req.params.id });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { return sendServerError(res, "api", err); }
 });
 
 app.get("/robots.txt", (req, res) => {
@@ -1498,8 +1740,12 @@ app.use((err, req, res, next) => {
   if (err?.type === "entity.parse.failed") {
     return res.status(400).json({ error: "Invalid JSON request body" });
   }
+  const statusCode = Number(err?.status) || 500;
   console.error("Unhandled server error:", err?.message || err);
-  res.status(err?.status || 500).json({ error: err?.message || "Internal server error" });
+  if (statusCode < 500 && err?.message) {
+    return res.status(statusCode).json({ error: err.message });
+  }
+  return res.status(statusCode).json({ error: "Internal server error. Please try again shortly." });
 });
 
 // Start HTTP server immediately so health checks never block on MongoDB cold handshake
