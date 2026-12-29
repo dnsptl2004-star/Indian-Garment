@@ -618,6 +618,19 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(indexHtml).toContain(
     '<meta property="og:title" content="Indian Fashion | Men\'s Clothing Shop in Vadnagar" />'
   );
+  expect(indexHtml).toContain('<meta property="og:site_name" content="Indian Fashion" />');
+  expect(indexHtml).toContain('"@type": "WebSite"');
+  expect(indexHtml).toContain('"name": "Indian Fashion"');
+  expect(indexHtml).toContain('"https://indiangarment.vercel.app/"');
+  expect(indexHtml).toContain('"logo": "https://indiangarment.vercel.app/brand-logo.png"');
+  expect(indexHtml).toContain('href="%PUBLIC_URL%/favicon-48x48.png"');
+  expect(indexHtml).toContain('href="%PUBLIC_URL%/favicon-96x96.png"');
+  expect(indexHtml).toContain('href="%PUBLIC_URL%/favicon-192x192.png"');
+  expect(indexHtml).toContain('rel="apple-touch-icon"');
+  expect(fs.existsSync(path.join(publicDir, "favicon.ico"))).toBe(true);
+  expect(fs.existsSync(path.join(publicDir, "favicon-48x48.png"))).toBe(true);
+  expect(fs.existsSync(path.join(publicDir, "favicon-96x96.png"))).toBe(true);
+  expect(fs.existsSync(path.join(publicDir, "favicon-192x192.png"))).toBe(true);
   expect(indexHtml).toContain(
     "Ramanlal Somachandas Patel, Indian Fashion: men's kurtas, sherwanis, cord sets and shirts in Mator Bazar, Vadnagar. Visit our shop or order online."
   );

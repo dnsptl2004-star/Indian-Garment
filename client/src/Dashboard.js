@@ -515,6 +515,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       el.setAttribute("content", content);
     };
     upsertMeta("name", "description", nextDescription);
+    upsertMeta("property", "og:site_name", "Indian Fashion");
     upsertMeta("property", "og:title", nextTitle);
     upsertMeta("property", "og:description", nextDescription);
     upsertMeta("property", "og:url", canonicalHref);
