@@ -24,7 +24,7 @@ export const SHOOTING_SHIRTING_TRANSLATIONS = {
     ],
     ctaButton: "Visit Our Shop",
     supportingText:
-      "Visit Ramanlal Somachandas Patel, Indian Fashion to explore our latest shooting and shirting fabric collection. Feel the fabric quality, choose your favourite designs, and get the best options for your budget.",
+      "Visit Ramanlal Somachandas Patel, Indian Fashion (Indian Kapad) to explore our latest shooting and shirting fabric collection. Feel the fabric quality, choose your favourite designs, and get the best options for your budget.",
     shopInfoTitle: "Shop Information",
     businessNameLabel: "Business Name",
     businessName: "Ramanlal Somachandas Patel, Indian Fashion",
@@ -58,7 +58,7 @@ export const SHOOTING_SHIRTING_TRANSLATIONS = {
     ],
     ctaButton: "અમારી દુકાનની મુલાકાત લો",
     supportingText:
-      "અમારા Indian Fashion સ્ટોરની મુલાકાત લો અને શૂટિંગ તથા શર્ટિંગ કાપડનું લેટેસ્ટ કલેક્શન જુઓ. કાપડની ગુણવત્તા જાતે તપાસો, તમારી પસંદગીની ડિઝાઇન પસંદ કરો અને તમારા બજેટ મુજબ શ્રેષ્ઠ કાપડ ખરીદો.",
+      "અમારા Indian Fashion (ઇન્ડિયન કાપડ) સ્ટોરની મુલાકાત લો અને શૂટિંગ તથા શર્ટિંગ કાપડનું લેટેસ્ટ કલેક્શન જુઓ. કાપડની ગુણવત્તા જાતે તપાસો, તમારી પસંદગીની ડિઝાઇન પસંદ કરો અને તમારા બજેટ મુજબ શ્રેષ્ઠ કાપડ ખરીદો.",
     shopInfoTitle: "દુકાનની માહિતી",
     businessNameLabel: "દુકાનનું નામ",
     businessName: "રમણલાલ સોમાચંદદાસ પટેલ, ઇન્ડિયન ફેશન",

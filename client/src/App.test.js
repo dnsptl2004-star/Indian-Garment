@@ -643,6 +643,8 @@ test("configures Google indexing files, single main domain canonicals, title, an
   expect(indexHtml).toContain('"openingHoursSpecification"');
   expect(indexHtml).toContain('"opens": "09:00"');
   expect(indexHtml).toContain('"closes": "19:30"');
+  expect(indexHtml).toContain('"Indian Kapad"');
+  expect(indexHtml).toContain('"ઇન્ડિયન કાપડ"');
 
   const robotsTxt = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
   expect(robotsTxt).toContain("User-agent: *");

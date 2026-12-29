@@ -1926,8 +1926,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                 <span className="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>
                 <h2 className="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>
                 <p className="hero-subtitle">
-                  Explore pure handloom kurtas, tailored cord sets, and contemporary shirts —
-                  crafted for timeless comfort and everyday elegance.
+                  Explore pure handloom kurtas, tailored cord sets, contemporary shirts, and fine
+                  kapad fabrics at Indian Fashion (Indian Kapad / ઇન્ડિયન કાપડ) — crafted for
+                  timeless comfort and everyday elegance.
                 </p>
               </div>
             </section>
@@ -3125,7 +3126,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
         <div className="footer-inner">
           <div className="footer-col">
             <h4>{SHOP_NAME}</h4>
-            <p>{SHOP_FULL_NAME} — Authentic ethnic &amp; modern menswear crafted for comfort and timeless style.</p>
+            <p>{SHOP_FULL_NAME} (Indian Garment • Indian Kapad / ઇન્ડિયન કાપડ) — Authentic ethnic &amp; modern menswear crafted for comfort and timeless style.</p>
             <p className="footer-delivery-note">{DELIVERY_AVAILABILITY_NOTE}</p>
           </div>
           <div className="footer-col">

@@ -399,7 +399,7 @@ function buildHomeInitialBody(products) {
     `<section class="store-hero-banner" aria-label="Indian Fashion Collection"><div class="hero-inner">` +
     `<span class="hero-eyebrow">Ramanlal Somachandas Patel • Fine Menswear</span>` +
     `<h2 class="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>` +
-    `<p class="hero-subtitle">Explore pure handloom kurtas, tailored cord sets, and contemporary shirts — crafted for timeless comfort and everyday elegance. Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar 384355 • +918866398458.</p>` +
+    `<p class="hero-subtitle">Explore pure handloom kurtas, tailored cord sets, shirts, and unstitched kapad fabrics at Indian Fashion (Indian Garment • Indian Kapad / ઇન્ડિયન કાપડ) — Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar 384355 • +918866398458.</p>` +
     `</div></section>` +
     `<section class="products-section" aria-label="Garment Collection">` +
     `<div class="section-header"><h2>Garment Collection (${products.length} items)</h2></div>` +
@@ -544,7 +544,7 @@ async function runBuildSeo({
     canonicalUrl: `${BASE_URL}/visit-shop`,
     catalogSnapshot: products,
     initialBodyHtml: wrapStorefrontShell(
-      `<section class="visit-shop-page"><article class="visit-info-card"><h2>Visit Indian Fashion in Vadnagar</h2><p><strong>Business Name:</strong> Ramanlal Somachandas Patel, Indian Fashion</p><p><strong>Address:</strong> Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat 384355</p><p><strong>Opening Hours:</strong> Monday to Saturday: 9:00 AM to 7:30 PM | Sunday: Closed</p><p><strong>Phone / WhatsApp:</strong> +918866398458</p></article></section>`
+      `<section class="visit-shop-page"><article class="visit-info-card"><h2>Visit Indian Fashion in Vadnagar</h2><p><strong>Business Name:</strong> Ramanlal Somachandas Patel, Indian Fashion (Indian Garment • Indian Kapad / ઇન્ડિયન કાપડ)</p><p><strong>Address:</strong> Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat 384355</p><p><strong>Opening Hours:</strong> Monday to Saturday: 9:00 AM to 7:30 PM | Sunday: Closed</p><p><strong>Phone / WhatsApp:</strong> +918866398458</p></article></section>`
     ),
   });
   fs.writeFileSync(path.join(buildDir, "visit-shop.html"), visitHtml, "utf8");
