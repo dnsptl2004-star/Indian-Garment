@@ -373,7 +373,7 @@ function wrapStorefrontShell(innerHtml) {
 
 function buildHomeInitialBody(products) {
   const itemsHtml = products
-    .map((p, idx) => {
+    .map((p) => {
       const id = encodeURIComponent(String(p._id));
       const name = escapeHtml(p.name || "Garment");
       const price = Number(p.price || 0).toLocaleString("en-IN");
@@ -404,7 +404,22 @@ function buildHomeInitialBody(products) {
     `<h2 class="hero-title">Crafted Ethnic &amp; Contemporary Menswear</h2>` +
     `<p class="hero-subtitle">Explore pure handloom kurtas, tailored cord sets, shirts, and unstitched kapad fabrics at Indian Fashion (Indian Garment • Indian Kapad / ઇન્ડિયન કાપડ) — Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar 384355 • +918866398458.</p>` +
     `</div></section>` +
-    `<section class="products-section" aria-label="Garment Collection">` +
+    `<section class="shop-choice-section" aria-label="Shopping Options">` +
+    `<h2 class="shop-choice-heading">How would you like to shop?</h2>` +
+    `<div class="shop-choice-grid">` +
+    `<div class="shop-choice-card"><span class="shop-choice-tag">In-Store Trial</span><h3>Visit Shop</h3><p>See the fabric and try your size in person.</p><a href="/visit-shop" class="btn-shop-choice primary">Visit Our Shop</a></div>` +
+    `<div class="shop-choice-card"><span class="shop-choice-tag">Doorstep Delivery</span><h3>Buy Online</h3><p>Order from home and get it delivered.</p><p class="delivery-area-note">Online delivery available only in Vadnagar (384355)</p><a href="#catalog-section" class="btn-shop-choice secondary">Shop Online</a></div>` +
+    `</div></section>` +
+    `<section class="shooting-shirting-section" lang="en" aria-label="Premium Shooting & Shirting Collection">` +
+    `<div class="ss-layout-grid"><div class="ss-visual-col"><figure class="ss-photo-card primary"><div class="ss-photo-wrap">` +
+    `<picture><source srcset="/catalog-img/shooting-fabrics.avif" type="image/avif"/><source srcset="/catalog-img/shooting-fabrics.webp" type="image/webp"/>` +
+    `<img src="/catalog-img/shooting-fabrics.jpg" alt="Premium shooting suiting and crisp shirting fabric rolls neatly arranged at Indian Fashion showroom" width="1152" height="864" loading="eager" fetchpriority="high" decoding="async"/></picture>` +
+    `<span class="ss-price-ribbon">₹300 – ₹1,200</span></div><figcaption>Unstitched Shooting &amp; Shirting Fabrics</figcaption></figure></div>` +
+    `<div class="ss-content-col"><h2 class="ss-heading">Premium Shooting &amp; Shirting Collection</h2>` +
+    `<p class="ss-description">Looking for quality shooting and shirting fabrics? Visit our shop and explore a wide range of premium fabrics at affordable prices.</p>` +
+    `<div class="ss-price-banner"><div class="ss-price-header"><span class="ss-price-range-tag">₹300 – ₹1,200</span><strong class="ss-price-headline">Starting from ₹300 to ₹1,200</strong></div></div>` +
+    `<a href="/visit-shop" class="ss-cta-btn">Visit Our Shop</a></div></div></section>` +
+    `<section id="catalog-section" class="products-section" aria-label="Garment Collection">` +
     `<div class="section-header"><h2>Garment Collection (${products.length} items)</h2></div>` +
     `<div class="products-grid">${itemsHtml}</div></section>`
   );
