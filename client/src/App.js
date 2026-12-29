@@ -171,18 +171,11 @@ function AppContent() {
   useEffect(() => {
     if (!showAuthModal || isCapacitorNative || !GOOGLE_CLIENT_ID) return;
     let cancelled = false;
-    let attempts = 0;
 
-    const tryInitGoogle = () => {
-      if (cancelled || !googleBtnRef.current) return;
+    const renderGoogleButton = () => {
+      if (cancelled || !googleBtnRef.current) return false;
       const googleId = window.google?.accounts?.id;
-      if (!googleId) {
-        if (attempts < 15) {
-          attempts += 1;
-          setTimeout(tryInitGoogle, 250);
-        }
-        return;
-      }
+      if (!googleId) return false;
       googleId.initialize({
         client_id: GOOGLE_CLIENT_ID,
         callback: handleGoogleCredential,
@@ -196,9 +189,23 @@ function AppContent() {
         text: "continue_with",
         shape: "rectangular",
       });
+      return true;
     };
 
-    tryInitGoogle();
+    if (!renderGoogleButton()) {
+      const existingScript = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (existingScript) {
+        existingScript.addEventListener("load", renderGoogleButton, { once: true });
+      } else {
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = renderGoogleButton;
+        document.head.appendChild(script);
+      }
+    }
+
     return () => {
       cancelled = true;
     };

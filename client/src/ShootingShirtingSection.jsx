@@ -84,13 +84,20 @@ function ShootingShirtingSection({
         <div className="ss-visual-col">
           <figure className="ss-photo-card primary">
             <div className="ss-photo-wrap">
-              <img
-                src={`${publicBase}/catalog-img/shooting-fabrics.jpg`}
-                alt={t.primaryImageAlt}
-                onError={handleImageFallback}
-                loading="eager"
-                decoding="async"
-              />
+              <picture>
+                <source srcSet={`${publicBase}/catalog-img/shooting-fabrics.avif`} type="image/avif" />
+                <source srcSet={`${publicBase}/catalog-img/shooting-fabrics.webp`} type="image/webp" />
+                <img
+                  src={`${publicBase}/catalog-img/shooting-fabrics.jpg`}
+                  alt={t.primaryImageAlt}
+                  width="1152"
+                  height="864"
+                  onError={handleImageFallback}
+                  loading="eager"
+                  fetchpriority="high"
+                  decoding="async"
+                />
+              </picture>
               <span className="ss-price-ribbon">{t.priceBadge}</span>
             </div>
             <figcaption>{t.primaryCaption}</figcaption>

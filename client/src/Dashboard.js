@@ -162,6 +162,132 @@ const isRemovedCategory = (text = "") => {
   return REMOVED_CATEGORIES.some((term) => lower.includes(term));
 };
 
+const toResponsiveProductThumb = (url, width = 480) => {
+  const raw = String(url || "").trim();
+  if (!raw || !raw.includes("/api/products/") || /[?&]w=/.test(raw)) return raw;
+  return `${raw}${raw.includes("?") ? "&" : "?"}w=${width}`;
+};
+
+const ProductCard = React.memo(function ProductCard({
+  product,
+  idx,
+  isWishlisted,
+  isCopied,
+  onOpen,
+  onToggleWishlist,
+  onShare,
+  onAddToCart,
+  onImgError,
+}) {
+  const rawPrice = product.price !== undefined && product.price !== null ? Number(product.price) : 999;
+  const originalPrice =
+    product.discountPrice && product.discountPrice > rawPrice
+      ? Number(product.discountPrice)
+      : Math.round(rawPrice * 1.35) || 1499;
+
+  const discountPercent =
+    originalPrice > rawPrice ? Math.round(((originalPrice - rawPrice) / originalPrice) * 100) : 0;
+
+  const sizes = getProductSizes(product);
+  const cardImages = getProductImages(product);
+  const isOutOfStock = product.inStock === false;
+  const cardImgSrc = toResponsiveProductThumb(cardImages[0], 480);
+
+  return (
+    <div
+      className={`product-card ${isOutOfStock ? "out-of-stock" : ""}`}
+      onClick={() => onOpen(product)}
+    >
+      <div className="product-image-container">
+        <img
+          src={cardImgSrc}
+          alt={`${product.name}${product.fabric ? ` (${product.fabric})` : ""} — ${product.category || "Menswear"}`}
+          onError={onImgError}
+          loading={idx < 4 ? "eager" : "lazy"}
+          fetchpriority={idx < 4 ? "high" : "auto"}
+          decoding="async"
+        />
+
+        {cardImages.length > 1 && (
+          <span className="badge-photo-count" aria-label={`${cardImages.length} photos available`}>
+            📷 {cardImages.length}
+          </span>
+        )}
+
+        <button
+          className={`wishlist-btn ${isWishlisted ? "active" : ""}`}
+          onClick={(e) => onToggleWishlist(e, product._id)}
+          aria-label="Wishlist"
+        >
+          {isWishlisted ? "♥" : "♡"}
+        </button>
+
+        <button
+          type="button"
+          className={`card-share-btn ${isCopied ? "copied" : ""}`}
+          onClick={(e) => onShare(e, product)}
+          aria-label={`Share ${product.name}`}
+          title="Share product link"
+        >
+          {isCopied ? (
+            "✓"
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+          )}
+        </button>
+
+        {isOutOfStock ? (
+          <span className="badge-out-stock">Sold Out</span>
+        ) : discountPercent > 0 ? (
+          <span className="badge-discount">-{discountPercent}%</span>
+        ) : null}
+      </div>
+
+      <div className="product-body">
+        <div className="brand-category-row">
+          <span className="brand-label">{product.brand || "Indian Garment"}</span>
+          <span className="category-meta">{product.category || "Menswear"}</span>
+        </div>
+
+        <h4 className="product-title">{product.name}</h4>
+
+        <div className="sizes-chip-row">
+          {sizes.slice(0, 5).map((s) => (
+            <span key={s} className="size-badge-pill">{s}</span>
+          ))}
+        </div>
+
+        <div className="price-row">
+          <div className="price-stack">
+            <span className="current-price">₹{rawPrice.toLocaleString("en-IN")}</span>
+            {originalPrice > rawPrice && (
+              <span className="mrp-price">₹{originalPrice.toLocaleString("en-IN")}</span>
+            )}
+          </div>
+          {product.fabric && <span className="fabric-text">{product.fabric}</span>}
+          <button
+            className="btn-card-add-mobile"
+            disabled={isOutOfStock}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAddToCart(product);
+            }}
+            aria-label={isOutOfStock ? "Sold Out" : "Add to Bag"}
+          >
+            {isOutOfStock ? "Sold" : "+ Add"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 const filterGarmentCatalog = (list) =>
   (Array.isArray(list) ? list : []).filter(
     (p) => !isRemovedCategory(p.category) && !isRemovedCategory(p.name)
@@ -560,10 +686,10 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     window.open(`https://wa.me/91${SUPPORT_NUMBER}?text=${text}`, "_blank");
   };
 
-  const handleImgError = (e) => {
+  const handleImgError = useCallback((e) => {
     e.target.onerror = null;
     e.target.src = "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000";
-  };
+  }, []);
 
   const categories = useMemo(() => {
     const dynamicCats = new Set(defaultCats);
@@ -576,7 +702,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     return Array.from(dynamicCats);
   }, [products]);
 
-  const toggleWishlist = (e, productId) => {
+  const toggleWishlist = useCallback((e, productId) => {
     e.stopPropagation();
     setWishlist((prev) => {
       const exists = prev.includes(productId);
@@ -585,17 +711,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       setTimeout(() => setMessage(""), 2000);
       return updated;
     });
-  };
+  }, []);
 
   const normalizeText = (value = "") =>
     value.toString().toLowerCase().trim();
 
-  // Fetch products with instant SWR local cache + deduplicated background revalidation
+  // Fetch products with instant SWR local cache + HTTP cache-friendly revalidation
   const fetchProducts = useCallback(async (isManualRefresh = false) => {
     const now = Date.now();
     if (!isManualRefresh) {
       if (isFetchingProductsRef.current) return;
-      if (lastProductsFetchRef.current && now - lastProductsFetchRef.current < 5000) return;
+      if (lastProductsFetchRef.current && now - lastProductsFetchRef.current < 60000) return;
     }
 
     const applyValidCatalogResponse = (payload) => {
@@ -637,7 +763,8 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       }
 
       if (!data) {
-        const res = await authApi.get(`/products?_t=${now}`, {
+        const endpoint = isManualRefresh ? `/products?_t=${now}` : "/products";
+        const res = await authApi.get(endpoint, {
           timeout: isManualRefresh ? 45000 : 12000,
         });
         data = res.data;
@@ -1056,7 +1183,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     });
   };
 
-  const addToCart = (product, sizeOverride, qtyOverride = 1) => {
+  const addToCart = useCallback((product, sizeOverride, qtyOverride = 1) => {
     if (product.inStock === false) {
       setMessage(`"${product.name}" is currently out of stock`);
       setTimeout(() => setMessage(""), 2500);
@@ -1104,7 +1231,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     });
     setMessage(`Added ${addQty > 1 ? `${addQty} × ` : ""}"${product.name}" (Size ${chosenSize}) to your bag`);
     setTimeout(() => setMessage(""), 3000);
-  };
+  }, []);
 
   const deleteSavedAddress = async (addressId) => {
     if (!addressId || !user?.email) return;
@@ -1269,113 +1396,20 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     }
   };
 
-  // Professional Fashion Product Card
-  const renderProductCard = (p, idx = 0) => {
-    const rawPrice = p.price !== undefined && p.price !== null ? Number(p.price) : 999;
-    const originalPrice =
-      p.discountPrice && p.discountPrice > rawPrice
-        ? Number(p.discountPrice)
-        : Math.round(rawPrice * 1.35) || 1499;
-
-    const discountPercent =
-      originalPrice > rawPrice ? Math.round(((originalPrice - rawPrice) / originalPrice) * 100) : 0;
-
-    const sizes = getProductSizes(p);
-    const cardImages = getProductImages(p);
-    const isWishlisted = wishlist.includes(p._id);
-    const isOutOfStock = p.inStock === false;
-
-    return (
-      <div key={p._id} className={`product-card ${isOutOfStock ? "out-of-stock" : ""}`} onClick={() => openProductModal(p)}>
-        <div className="product-image-container">
-          <img
-            src={cardImages[0]}
-            alt={`${p.name}${p.fabric ? ` (${p.fabric})` : ""} — ${p.category || "Menswear"}`}
-            onError={handleImgError}
-            loading={idx < 4 ? "eager" : "lazy"}
-            fetchpriority={idx < 4 ? "high" : "auto"}
-            decoding="async"
-          />
-
-          {cardImages.length > 1 && (
-            <span className="badge-photo-count" aria-label={`${cardImages.length} photos available`}>
-              📷 {cardImages.length}
-            </span>
-          )}
-
-          <button
-            className={`wishlist-btn ${isWishlisted ? "active" : ""}`}
-            onClick={(e) => toggleWishlist(e, p._id)}
-            aria-label="Wishlist"
-          >
-            {isWishlisted ? "♥" : "♡"}
-          </button>
-
-          <button
-            type="button"
-            className={`card-share-btn ${copiedShareId === String(p._id) ? "copied" : ""}`}
-            onClick={(e) => handleShareProduct(e, p)}
-            aria-label={`Share ${p.name}`}
-            title="Share product link"
-          >
-            {copiedShareId === String(p._id) ? (
-              "✓"
-            ) : (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="18" cy="5" r="3" />
-                <circle cx="6" cy="12" r="3" />
-                <circle cx="18" cy="19" r="3" />
-                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-              </svg>
-            )}
-          </button>
-
-          {isOutOfStock ? (
-            <span className="badge-out-stock">Sold Out</span>
-          ) : discountPercent > 0 ? (
-            <span className="badge-discount">-{discountPercent}%</span>
-          ) : null}
-        </div>
-
-        <div className="product-body">
-          <div className="brand-category-row">
-            <span className="brand-label">{p.brand || "Indian Garment"}</span>
-            <span className="category-meta">{p.category || "Menswear"}</span>
-          </div>
-
-          <h4 className="product-title">{p.name}</h4>
-
-          <div className="sizes-chip-row">
-            {sizes.slice(0, 5).map((s) => (
-              <span key={s} className="size-badge-pill">{s}</span>
-            ))}
-          </div>
-
-          <div className="price-row">
-            <div className="price-stack">
-              <span className="current-price">₹{rawPrice.toLocaleString("en-IN")}</span>
-              {originalPrice > rawPrice && (
-                <span className="mrp-price">₹{originalPrice.toLocaleString("en-IN")}</span>
-              )}
-            </div>
-            {p.fabric && <span className="fabric-text">{p.fabric}</span>}
-            <button
-              className="btn-card-add-mobile"
-              disabled={isOutOfStock}
-              onClick={(e) => {
-                e.stopPropagation();
-                addToCart(p);
-              }}
-              aria-label="Add to Bag"
-            >
-              {isOutOfStock ? "Sold" : "+ Add"}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderProductCard = (p, idx = 0) => (
+    <ProductCard
+      key={p._id}
+      product={p}
+      idx={idx}
+      isWishlisted={wishlist.includes(p._id)}
+      isCopied={copiedShareId === String(p._id)}
+      onOpen={openProductModal}
+      onToggleWishlist={toggleWishlist}
+      onShare={handleShareProduct}
+      onAddToCart={addToCart}
+      onImgError={handleImgError}
+    />
+  );
 
   const renderTabContent = () => {
     // PRODUCT DETAIL MODAL
@@ -1728,7 +1762,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                             className="related-product-card"
                             onClick={() => openProductModal(rel)}
                           >
-                            <img src={relImgs[0]} alt={rel.name} loading="lazy" onError={handleImgError} />
+                            <img src={toResponsiveProductThumb(relImgs[0], 480)} alt={rel.name} loading="lazy" onError={handleImgError} />
                             <div className="related-product-info">
                               <strong>{rel.name}</strong>
                               <span>₹{Number(rel.price || 0).toLocaleString("en-IN")}</span>
@@ -2892,11 +2926,17 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             title="Click to view Shop Logo & Store Details"
             onClick={() => setShowShopInfoModal(true)}
           >
-            <img
-              src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
-              alt="Ramanlal Somachandas Patel - Indian Fashion"
-              className="brand-logo-img"
-            />
+            <picture>
+              <source srcSet={`${process.env.PUBLIC_URL || ""}/brand-logo-sm.avif`} type="image/avif" />
+              <source srcSet={`${process.env.PUBLIC_URL || ""}/brand-logo-sm.webp`} type="image/webp" />
+              <img
+                src={`${process.env.PUBLIC_URL || ""}/brand-logo.png`}
+                alt="Ramanlal Somachandas Patel - Indian Fashion"
+                width="46"
+                height="46"
+                className="brand-logo-img"
+              />
+            </picture>
             <div className="brand-text-wrap">
               <h1>INDIAN FASHION</h1>
               <span>AUTHENTIC ETHNIC & MODERN MENSWEAR</span>

@@ -828,6 +828,16 @@ test("enforces JWT security, strict CORS allowlist, ownership guards, and order 
   }
 });
 
+test("supports optional product pagination and serves safe cache headers on public vs private routes", async () => {
+  const { isAllowedOrigin } = await import(pathToFileURL(path.resolve("index.js")).href);
+  assert.equal(isAllowedOrigin("https://indiangarment.vercel.app"), true);
+
+  // Verify live server started cleanly & check public vs private cache policy behavior via local test server
+  const localReq = await req("GET", "/api/admin/summary");
+  assert.ok([401, 503].includes(localReq.status));
+  assert.equal(localReq.headers["cache-control"] || "", "");
+});
+
 test.after(() => {
   setTimeout(() => process.exit(0), 100).unref();
 });

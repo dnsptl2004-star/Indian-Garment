@@ -241,7 +241,7 @@ export const authApi = axios.create({
 });
 
 export const fetchProducts = () =>
-  authApi.get(`/products?_t=${Date.now()}`);
+  authApi.get(`/products`);
 
 export const fetchOrders = (email) =>
   authApi.get(`/checkout/orders/${encodeURIComponent(email)}`);

@@ -160,6 +160,45 @@ const getRequestBaseUrl = (req) => {
   return host ? `${proto}://${host}` : "";
 };
 
+const ALLOWED_IMAGE_WIDTHS = [400, 480, 640, 850, 1200];
+
+const resolveRequestedWidth = (rawW) => {
+  const n = parseInt(rawW, 10);
+  if (!Number.isFinite(n) || n <= 0) return 850;
+  for (const w of ALLOWED_IMAGE_WIDTHS) {
+    if (n <= w) return w;
+  }
+  return 1200;
+};
+
+const getImageVariant = async (baseEntry, cacheKey, width, preferAvif) => {
+  const targetFormat = preferAvif ? "avif" : "webp";
+  const variantKey = `${cacheKey}:w${width}:${targetFormat}`;
+  const cachedVariant = imageCache.get(variantKey);
+  if (cachedVariant) return cachedVariant;
+
+  if (!sharpLib || (width >= 850 && !preferAvif && baseEntry.mimeType === "image/webp")) {
+    return baseEntry;
+  }
+
+  try {
+    let pipeline = sharpLib(baseEntry.buffer).rotate();
+    if (width < 850) {
+      pipeline = pipeline.resize({ width, withoutEnlargement: true });
+    }
+    const outBuffer = preferAvif
+      ? await pipeline.avif({ quality: 52, effort: 4 }).toBuffer()
+      : await pipeline.webp({ quality: width <= 480 ? 78 : 80 }).toBuffer();
+    const outMime = preferAvif ? "image/avif" : "image/webp";
+    const etag = `"${crypto.createHash("sha1").update(outBuffer).digest("hex")}"`;
+    const variantEntry = { buffer: outBuffer, mimeType: outMime, etag, version: baseEntry.version };
+    imageCache.set(variantKey, variantEntry);
+    return variantEntry;
+  } catch {
+    return baseEntry;
+  }
+};
+
 const buildCompressedImageEntry = async (imgString, updatedAt) => {
   if (typeof imgString !== "string" || !imgString.startsWith("data:image/")) return null;
   const match = imgString.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
@@ -168,8 +207,8 @@ const buildCompressedImageEntry = async (imgString, updatedAt) => {
   let buffer = Buffer.from(match[2], "base64");
   let mimeType = match[1];
 
-  // Compress oversized PNGs/images (> 75 KB) into fast ~45 KB WebP buffers in RAM
-  if (sharpLib && (mimeType === "image/png" || buffer.length > 75 * 1024)) {
+  // Compress oversized PNGs/images (> 45 KB) into fast WebP buffers in RAM
+  if (sharpLib && (mimeType === "image/png" || buffer.length > 45 * 1024)) {
     try {
       buffer = await sharpLib(buffer)
         .rotate()
@@ -278,11 +317,13 @@ const getCachedResponse = (key) => {
   return entry;
 };
 
-const sendCachedEntry = (req, res, entry, { noStore = false } = {}) => {
+const sendCachedEntry = (req, res, entry, { noStore = false, cacheControl = "" } = {}) => {
   if (noStore) {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
+  } else if (cacheControl) {
+    res.setHeader("Cache-Control", cacheControl);
   }
   res.setHeader("ETag", entry.etag);
   res.setHeader("Vary", "Accept-Encoding");
@@ -845,35 +886,69 @@ app.get(["/api/products/:id/image", "/api/products/:id/image/:index"], async (re
       entry = result.entry;
     }
 
+    const requestedWidth = resolveRequestedWidth(req.query.w);
+    const preferAvif =
+      String(req.query.fmt || "").toLowerCase() === "avif" ||
+      String(req.headers.accept || "").includes("image/avif");
+    const servedEntry = await getImageVariant(entry, cacheKey, requestedWidth, preferAvif);
+
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-    res.setHeader("ETag", entry.etag);
+    res.setHeader("Vary", "Accept");
+    res.setHeader("ETag", servedEntry.etag);
 
-    if (req.headers["if-none-match"] === entry.etag) {
+    if (req.headers["if-none-match"] === servedEntry.etag) {
       return res.status(304).end();
     }
 
-    res.setHeader("Content-Type", entry.mimeType);
-    res.setHeader("Content-Length", entry.buffer.length);
-    return res.send(entry.buffer);
+    res.setHeader("Content-Type", servedEntry.mimeType);
+    res.setHeader("Content-Length", servedEntry.buffer.length);
+    return res.send(servedEntry.buffer);
   } catch (err) {
     return res.status(404).end();
   }
 });
 
-// ✅ Products - Served from pre-compressed RAM cache with instant write invalidation
+// ✅ Products - Safe public edge/browser caching with ETag + optional pagination (?page=&limit=)
+const PUBLIC_PRODUCTS_CACHE_HEADER = "public, max-age=60, stale-while-revalidate=300";
+
 app.get("/api/products", async (req, res) => {
   try {
     const baseUrl = getRequestBaseUrl(req);
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(60, Math.max(1, parseInt(req.query.limit, 10) || 24));
+      const pagedKey = `products:${baseUrl}:p${page}:l${limit}`;
+      let pagedEntry = getCachedResponse(pagedKey);
+      if (!pagedEntry) {
+        const rawProducts = await getRawProducts();
+        const total = rawProducts.length;
+        const start = (page - 1) * limit;
+        const pagedItems = rawProducts
+          .slice(start, start + limit)
+          .map((p) => formatProductForResponse(p, baseUrl));
+        pagedEntry = setCachedResponse(pagedKey, {
+          products: pagedItems,
+          total,
+          page,
+          limit,
+          pages: Math.max(1, Math.ceil(total / limit)),
+          hasMore: start + pagedItems.length < total,
+        });
+      }
+      return sendCachedEntry(req, res, pagedEntry, { cacheControl: PUBLIC_PRODUCTS_CACHE_HEADER });
+    }
+
     const cacheKey = `products:${baseUrl}`;
     let entry = getCachedResponse(cacheKey);
-    if (entry) return sendCachedEntry(req, res, entry, { noStore: true });
+    if (entry) return sendCachedEntry(req, res, entry, { cacheControl: PUBLIC_PRODUCTS_CACHE_HEADER });
 
     const rawProducts = await getRawProducts();
     const formatted = rawProducts.map((p) => formatProductForResponse(p, baseUrl));
     entry = setCachedResponse(cacheKey, formatted);
-    return sendCachedEntry(req, res, entry, { noStore: true });
+    return sendCachedEntry(req, res, entry, { cacheControl: PUBLIC_PRODUCTS_CACHE_HEADER });
   } catch (err) { return sendServerError(res, "products", err); }
 });
 
@@ -919,7 +994,7 @@ app.get("/api/products/search", async (req, res) => {
       pages: Math.ceil(total / limit),
     };
     const entry = setCachedResponse(cacheKey, response);
-    return sendCachedEntry(req, res, entry);
+    return sendCachedEntry(req, res, entry, { cacheControl: PUBLIC_PRODUCTS_CACHE_HEADER });
   } catch (err) { return sendServerError(res, "products-search", err); }
 });
 
@@ -938,6 +1013,7 @@ app.get("/api/products/:id", async (req, res) => {
     if (!product) {
       return res.status(404).json({ error: "Product not found" });
     }
+    res.setHeader("Cache-Control", PUBLIC_PRODUCTS_CACHE_HEADER);
     return res.json(formatProductForResponse(product, baseUrl));
   } catch (err) {
     return sendServerError(res, "api", err);

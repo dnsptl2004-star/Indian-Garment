@@ -358,7 +358,7 @@ function buildSeoHtml(
 function wrapStorefrontShell(innerHtml) {
   return (
     `<header class="site-header"><div class="header-inner">` +
-    `<a href="/" class="brand-logo"><img src="/brand-logo.png" alt="Ramanlal Somachandas Patel - Indian Fashion" class="brand-logo-img"/>` +
+    `<a href="/" class="brand-logo"><picture><source srcset="/brand-logo-sm.avif" type="image/avif"/><source srcset="/brand-logo-sm.webp" type="image/webp"/><img src="/brand-logo.png" alt="Ramanlal Somachandas Patel - Indian Fashion" width="46" height="46" class="brand-logo-img"/></picture>` +
     `<div class="brand-text-wrap"><h1>INDIAN FASHION</h1><span>AUTHENTIC ETHNIC &amp; MODERN MENSWEAR</span></div></a>` +
     `<nav class="main-nav"><ul>` +
     `<li><a href="/">Buy Online</a></li>` +
@@ -381,11 +381,16 @@ function buildHomeInitialBody(products) {
       const mrp = hasMrp ? ` <span class="mrp">₹${Number(p.discountPrice).toLocaleString("en-IN")}</span>` : "";
       const desc = escapeHtml(buildFactualProductDescription(p));
       const stock = p.inStock === false ? "Out of Stock" : "In Stock";
-      const imgUrl = escapeHtml(resolveProductImage(p));
+      const rawImgUrl = resolveProductImage(p);
+      const cardImgUrl = rawImgUrl.includes("/api/products/")
+        ? `${rawImgUrl}${rawImgUrl.includes("?") ? "&" : "?"}w=480`
+        : rawImgUrl;
+      const imgUrl = escapeHtml(cardImgUrl);
       const loadingAttr = idx < 4 ? "eager" : "lazy";
+      const priorityAttr = idx < 4 ? ' fetchpriority="high"' : "";
       return (
         `<article class="product-card">` +
-        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" loading="${loadingAttr}" decoding="async"/></a></div>` +
+        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" loading="${loadingAttr}"${priorityAttr} decoding="async"/></a></div>` +
         `<div class="product-info">` +
         `<h3 class="product-title"><a href="/product/${id}">${name}</a></h3>` +
         `<div class="product-price-row"><span class="price">₹${price}</span>${mrp}</div>` +
