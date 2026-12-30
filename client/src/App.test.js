@@ -705,21 +705,28 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
   }
 
   const xml = buildSitemapXml(seedProducts);
+  expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/</loc>");
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/visit-shop</loc>");
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/return-policy</loc>");
   expect(xml).toContain("<loc>https://indiangarment.vercel.app/privacy-policy</loc>");
   expect(xml).toContain(`/product/${seedProducts[0]._id}</loc>`);
+  expect(xml).toContain("<image:image>");
+  expect(xml).toContain(`<image:loc>https://indian-garment-5dyf.onrender.com/api/products/${seedProducts[0]._id}/image`);
   expect(xml).not.toContain("?product=");
 
   const baseHtml = fs.readFileSync(path.resolve(__dirname, "..", "public", "index.html"), "utf8");
+  expect(baseHtml).toContain('<meta name="robots" content="max-image-preview:large" />');
   const sample = seedProducts[0];
   const productHtml = buildSeoHtml(baseHtml, {
     title: `${sample.name} | Indian Fashion Vadnagar`,
     description: buildProductMetaDescription(sample),
     canonicalUrl: `https://indiangarment.vercel.app/product/${sample._id}`,
+    ogImage: `https://indian-garment-5dyf.onrender.com/api/products/${sample._id}/image`,
     initialBodyHtml: `<main><h1>${sample.name}</h1><p>₹${sample.price}</p></main>`,
   });
+  expect(productHtml).toContain('<meta name="robots" content="max-image-preview:large" />');
+  expect(productHtml).toContain(`<meta property="og:image" content="https://indian-garment-5dyf.onrender.com/api/products/${sample._id}/image" />`);
   expect(productHtml).toContain("<title>Shirt &amp; Pant cloth material | Indian Fashion Vadnagar</title>");
   expect(productHtml).toContain('<meta property="og:title" content="Shirt &amp; Pant cloth material | Indian Fashion Vadnagar" />');
   expect(productHtml).toContain(

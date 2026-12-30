@@ -216,21 +216,29 @@ function buildSitemapXml(products, baseUrl = BASE_URL) {
       loc: `${cleanBase}/product/${encodeURIComponent(String(p._id))}`,
       changefreq: "weekly",
       priority: "0.9",
+      images: resolveProductImages(p),
     })),
   ];
 
   const rows = entries
-    .map(
-      (u) => `  <url>
-    <loc>${escapeXml(u.loc)}</loc>
-    <changefreq>${u.changefreq}</changefreq>
-    <priority>${u.priority}</priority>
-  </url>`
-    )
+    .map((u) => {
+      const imageXml =
+        Array.isArray(u.images) && u.images.length
+          ? "\n" +
+            u.images
+              .map(
+                (imgUrl) =>
+                  `    <image:image>\n      <image:loc>${escapeXml(imgUrl)}</image:loc>\n    </image:image>`
+              )
+              .join("\n")
+          : "";
+      return `  <url>\n    <loc>${escapeXml(u.loc)}</loc>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>${imageXml}\n  </url>`;
+    })
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${rows}
 </urlset>
 `;
