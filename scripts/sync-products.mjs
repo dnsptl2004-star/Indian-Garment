@@ -12,6 +12,7 @@ import {
   buildMerchantProductPayload,
   getServiceAccountAccessToken,
   insertProductInput,
+  isHiddenCatalogProduct,
   isMerchantSyncConfigured,
   resolveMerchantConfig,
 } from "../utils/merchantSync.js";
@@ -260,7 +261,10 @@ async function main() {
     const query = opts.id ? { _id: opts.id } : {};
     const products = await Product.find(query).sort({ createdAt: -1 }).lean();
 
-    const mapped = products.map((p) =>
+    const hidden = products.filter((p) => isHiddenCatalogProduct(p));
+    const visibleProducts = products.filter((p) => !isHiddenCatalogProduct(p));
+
+    const mapped = visibleProducts.map((p) =>
       buildMerchantProductPayload(p, cfg.storeBaseUrl, cfg.backendBaseUrl)
     );
     const incomplete = mapped.filter((item) => item.missingFields.length > 0);
@@ -277,7 +281,15 @@ async function main() {
       console.log(`Service Account Auth: ${authCheck}`);
       console.log(`Total products: ${products.length}`);
       console.log(`Ready to upload: ${valid.length}`);
+      console.log(`Skipped (hidden/removed category): ${hidden.length}`);
       console.log(`Skipped (missing fields): ${incomplete.length}`);
+
+      if (hidden.length > 0) {
+        console.log(`\nSkipped products in removed/hidden categories (not uploaded):`);
+        for (const item of hidden) {
+          console.log(`- [${item._id}] "${item.name || "(unnamed)"}" | category="${item.category || ""}"`);
+        }
+      }
 
       if (incomplete.length > 0) {
         console.log(`\nSkipped products with missing fields:`);
@@ -334,7 +346,16 @@ async function main() {
       }
     }
 
-    console.log(`\nSync complete: ${successCount} uploaded, ${failCount} failed, ${incomplete.length} skipped (missing fields).`);
+    if (hidden.length > 0) {
+      console.log(`Skipped ${hidden.length} hidden/removed-category product(s) without deleting:`);
+      for (const item of hidden) {
+        console.log(`- [${item._id}] "${item.name || "(unnamed)"}" | category="${item.category || ""}"`);
+      }
+    }
+
+    console.log(
+      `\nSync complete: ${successCount} uploaded, ${failCount} failed, ${incomplete.length} skipped (missing fields), ${hidden.length} skipped (hidden category).`
+    );
     if (failCount > 0) process.exitCode = 1;
   } finally {
     await mongoose.disconnect();

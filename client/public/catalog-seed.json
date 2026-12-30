@@ -6,10 +6,10 @@
     "price": 1049,
     "discountPrice": 1399,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image?v=1798347420625",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image",
     "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image?v=1798347420625",
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image/1?v=1798347420625"
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image",
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7520399935b84f30aa21/image/1"
     ],
     "description": "This is only garment not redimade.",
     "size": [
@@ -17,18 +17,20 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Linen",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0
   },
   {
     "_id": "6b2e7474399935b84f30aa1a",
-    "name": "Men's Track Paint",
+    "name": "Men's Track Pant",
     "category": "Men's Track Pants",
     "price": 499,
     "discountPrice": 799,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7474399935b84f30aa1a/image?v=1798206580215",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7474399935b84f30aa1a/image",
     "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7474399935b84f30aa1a/image?v=1798206580215"
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7474399935b84f30aa1a/image"
     ],
     "description": "For more colours contact us.",
     "size": [
@@ -40,7 +42,9 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Imported fake cotton",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0
   },
   {
     "_id": "6b2e73f2399935b84f30aa13",
@@ -49,10 +53,7 @@
     "price": 399,
     "discountPrice": 499,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e73f2399935b84f30aa13/image?v=1798206450834",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e73f2399935b84f30aa13/image?v=1798206450834"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e73f2399935b84f30aa13/image",
     "description": "For more detail contact us.",
     "size": [
       "L",
@@ -61,7 +62,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "T-shirt material",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e73f2399935b84f30aa13/image"
+    ]
   },
   {
     "_id": "6b2e7391399935b84f30aa06",
@@ -70,10 +76,7 @@
     "price": 399,
     "discountPrice": 599,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7391399935b84f30aa06/image?v=1798206353274",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7391399935b84f30aa06/image?v=1798206353274"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e7391399935b84f30aa06/image",
     "description": "For more information contact us.",
     "size": [
       "L",
@@ -82,7 +85,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "T-shirt material",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e7391399935b84f30aa06/image"
+    ]
   },
   {
     "_id": "6b2e709d399935b84f30a9ff",
@@ -91,10 +99,7 @@
     "price": 499,
     "discountPrice": 699,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e709d399935b84f30a9ff/image?v=1798205597506",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e709d399935b84f30a9ff/image?v=1798205597506"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e709d399935b84f30a9ff/image",
     "description": "Fore more information contact us.",
     "size": [
       "L",
@@ -103,7 +108,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "T-shirt material",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e709d399935b84f30a9ff/image"
+    ]
   },
   {
     "_id": "6b2e6f37399935b84f30a9f2",
@@ -112,10 +122,7 @@
     "price": 499,
     "discountPrice": 699,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e6f37399935b84f30a9f2/image?v=1798205482068",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e6f37399935b84f30a9f2/image?v=1798205482068"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e6f37399935b84f30a9f2/image",
     "description": "For more information contact us.",
     "size": [
       "L",
@@ -124,7 +131,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "T-shirt material",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e6f37399935b84f30a9f2/image"
+    ]
   },
   {
     "_id": "6b2e4e911da7c33a8afe40dc",
@@ -133,10 +145,7 @@
     "price": 499,
     "discountPrice": 799,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4e911da7c33a8afe40dc/image?v=1798206372418",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4e911da7c33a8afe40dc/image?v=1798206372418"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4e911da7c33a8afe40dc/image",
     "description": "For more T-shirt visit the shop.",
     "size": [
       "L",
@@ -145,18 +154,23 @@
     ],
     "brand": "Indian Garment",
     "fabric": "T-shirt material",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4e911da7c33a8afe40dc/image"
+    ]
   },
   {
     "_id": "6b2e4de61da7c33a8afe40ce",
-    "name": "Linen Track Paint",
+    "name": "Linen Track Pant",
     "category": "Pant",
     "price": 599,
     "discountPrice": 999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4de61da7c33a8afe40ce/image?v=1798281535280",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4de61da7c33a8afe40ce/image",
     "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4de61da7c33a8afe40ce/image?v=1798281535280"
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4de61da7c33a8afe40ce/image"
     ],
     "description": "Color Available.For more color contact us.",
     "size": [
@@ -168,18 +182,20 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Linen",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0
   },
   {
     "_id": "6b2e4d621da7c33a8afe40c7",
-    "name": "Cotton Track Paint",
+    "name": "Cotton Track Pant",
     "category": "Men's Track Pants",
     "price": 599,
     "discountPrice": 999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4d621da7c33a8afe40c7/image?v=1798197855586",
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b2e4d621da7c33a8afe40c7/image",
     "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4d621da7c33a8afe40c7/image?v=1798197855586"
+      "https://indian-garment-5dyf.onrender.com/api/products/6b2e4d621da7c33a8afe40c7/image"
     ],
     "description": "Color Available. For more color contact us.",
     "size": [
@@ -191,19 +207,18 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Pure Cotton",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0
   },
   {
     "_id": "6b11087c24dfa06c4b21ee04",
     "name": "Kurta & Pajama",
-    "category": "Festive Wear",
+    "category": "Kurta",
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b11087c24dfa06c4b21ee04/image?v=1798091640986",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b11087c24dfa06c4b21ee04/image?v=1798091640986"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b11087c24dfa06c4b21ee04/image",
     "description": "",
     "size": [
       "L",
@@ -213,7 +228,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b11087c24dfa06c4b21ee04/image"
+    ]
   },
   {
     "_id": "6b11081e24dfa06c4b21edeb",
@@ -222,10 +242,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b11081e24dfa06c4b21edeb/image?v=1798091489025",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b11081e24dfa06c4b21edeb/image?v=1798091489025"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b11081e24dfa06c4b21edeb/image",
     "description": "",
     "size": [
       "L",
@@ -235,7 +252,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b11081e24dfa06c4b21edeb/image"
+    ]
   },
   {
     "_id": "6b0fb2b15dad07158d58d739",
@@ -244,10 +266,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb2b15dad07158d58d739/image?v=1798091497938",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb2b15dad07158d58d739/image?v=1798091497938"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb2b15dad07158d58d739/image",
     "description": "",
     "size": [
       "L",
@@ -257,7 +276,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb2b15dad07158d58d739/image"
+    ]
   },
   {
     "_id": "6b0fb26b5dad07158d58d736",
@@ -266,10 +290,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb26b5dad07158d58d736/image?v=1798091515786",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb26b5dad07158d58d736/image?v=1798091515786"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb26b5dad07158d58d736/image",
     "description": "",
     "size": [
       "L",
@@ -279,7 +300,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb26b5dad07158d58d736/image"
+    ]
   },
   {
     "_id": "6b0fb0635dad07158d58d718",
@@ -288,10 +314,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb0635dad07158d58d718/image?v=1798091204448",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb0635dad07158d58d718/image?v=1798091204448"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fb0635dad07158d58d718/image",
     "description": "",
     "size": [
       "L",
@@ -300,7 +323,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fb0635dad07158d58d718/image"
+    ]
   },
   {
     "_id": "6b0faf895dad07158d58d700",
@@ -309,10 +337,7 @@
     "price": 549,
     "discountPrice": 1099,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0faf895dad07158d58d700/image?v=1798091358485",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0faf895dad07158d58d700/image?v=1798091358485"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0faf895dad07158d58d700/image",
     "description": "",
     "size": [
       "L",
@@ -321,7 +346,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Pure Cotton",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0faf895dad07158d58d700/image"
+    ]
   },
   {
     "_id": "6b0faefe5dad07158d58d6fd",
@@ -330,10 +360,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0faefe5dad07158d58d6fd/image?v=1798091427556",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0faefe5dad07158d58d6fd/image?v=1798091427556"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0faefe5dad07158d58d6fd/image",
     "description": "",
     "size": [
       "XL",
@@ -343,7 +370,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0faefe5dad07158d58d6fd/image"
+    ]
   },
   {
     "_id": "6b0fae0f5dad07158d58d6f4",
@@ -352,10 +384,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fae0f5dad07158d58d6f4/image?v=1798091445581",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0fae0f5dad07158d58d6f4/image?v=1798091445581"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fae0f5dad07158d58d6f4/image",
     "description": "",
     "size": [
       "L",
@@ -365,7 +394,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fae0f5dad07158d58d6f4/image"
+    ]
   },
   {
     "_id": "6b0fadae5dad07158d58d6f1",
@@ -374,10 +408,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fadae5dad07158d58d6f1/image?v=1798091459270",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0fadae5dad07158d58d6f1/image?v=1798091459270"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fadae5dad07158d58d6f1/image",
     "description": "",
     "size": [
       "L",
@@ -387,7 +418,12 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fadae5dad07158d58d6f1/image"
+    ]
   },
   {
     "_id": "6b0fad6d5dad07158d58d6ee",
@@ -396,10 +432,7 @@
     "price": 1799,
     "discountPrice": 1999,
     "sku": "",
-    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fad6d5dad07158d58d6ee/image?v=1798091473264",
-    "images": [
-      "https://indian-garment-5dyf.onrender.com/api/products/6b0fad6d5dad07158d58d6ee/image?v=1798091473264"
-    ],
+    "img": "https://indian-garment-5dyf.onrender.com/api/products/6b0fad6d5dad07158d58d6ee/image",
     "description": "",
     "size": [
       "L",
@@ -409,6 +442,11 @@
     ],
     "brand": "Indian Garment",
     "fabric": "Silk",
-    "inStock": true
+    "inStock": true,
+    "ratings": 0,
+    "reviews": 0,
+    "images": [
+      "https://indian-garment-5dyf.onrender.com/api/products/6b0fad6d5dad07158d58d6ee/image"
+    ]
   }
 ]

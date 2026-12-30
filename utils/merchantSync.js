@@ -7,6 +7,25 @@ export const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const MERCHANT_API_BASE = "https://merchantapi.googleapis.com";
 const PLACEHOLDER_HOST = "via.placeholder.com";
 
+export const REMOVED_CATEGORIES = [
+  "saree",
+  "lehenga",
+  "sherwani",
+  "nehru jacket",
+  "festive wear",
+  "accessories",
+];
+
+export function isRemovedCategory(text = "") {
+  const lower = String(text || "").toLowerCase();
+  return REMOVED_CATEGORIES.some((term) => lower.includes(term));
+}
+
+export function isHiddenCatalogProduct(product) {
+  if (!product) return false;
+  return isRemovedCategory(product.category) || isRemovedCategory(product.name);
+}
+
 let cachedAccessToken = null;
 let cachedAccessTokenKey = "";
 let cachedAccessTokenExp = 0;
@@ -331,6 +350,15 @@ export async function syncProductToMerchant(product, options = {}) {
     return { status: "skipped", reason: "Merchant sync credentials not configured" };
   }
 
+  if (isHiddenCatalogProduct(product)) {
+    return {
+      status: "skipped",
+      id: String(product?._id || product?.id || ""),
+      name: String(product?.name || "(unnamed)").trim() || "(unnamed)",
+      reason: "Hidden/removed category (not shown on storefront)",
+    };
+  }
+
   const mapped = buildMerchantProductPayload(product, cfg.storeBaseUrl, cfg.backendBaseUrl);
   if (mapped.missingFields.length > 0) {
     return {
@@ -421,6 +449,7 @@ export async function syncAllProductsToMerchant(ProductModel, options = {}) {
   let synced = 0;
   let failed = 0;
   let skipped = 0;
+  const hiddenProducts = [];
   const errors = [];
 
   for (const product of products) {
@@ -432,6 +461,13 @@ export async function syncAllProductsToMerchant(ProductModel, options = {}) {
       errors.push({ id: res.id, name: res.name, httpStatus: res.httpStatus, error: res.error });
     } else {
       skipped += 1;
+      if (isHiddenCatalogProduct(product)) {
+        hiddenProducts.push({
+          id: res.id || String(product?._id || product?.id || ""),
+          name: res.name || String(product?.name || "(unnamed)").trim() || "(unnamed)",
+          category: String(product?.category || "").trim(),
+        });
+      }
     }
   }
 
@@ -441,6 +477,8 @@ export async function syncAllProductsToMerchant(ProductModel, options = {}) {
     synced,
     failed,
     skipped,
+    hidden: hiddenProducts.length,
+    hiddenProducts,
     errors,
   };
 }

@@ -24,6 +24,7 @@ import {
 import {
   buildMerchantProductPayload,
   deleteProductFromMerchant,
+  isHiddenCatalogProduct,
   syncAllProductsToMerchant,
   syncProductToMerchant,
 } from "../utils/merchantSync.js";
@@ -554,6 +555,15 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
     description: "Valid shirt",
     img: "https://via.placeholder.com/400x500",
   };
+  const hiddenCategoryProduct = {
+    _id: "6b11087c24dfa06c4b21ee88",
+    name: "Royal Sherwani Set",
+    category: "Festive Wear",
+    brand: "Indian Garment",
+    price: 3999,
+    description: "Hidden from public catalog",
+    img: "data:image/webp;base64,DDD",
+  };
 
   const built = buildMerchantProductPayload(
     readyProduct,
@@ -630,6 +640,17 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
     assert.equal(skippedRes.status, "skipped");
     assert.equal(calls.length, 1);
 
+    assert.equal(isHiddenCatalogProduct(hiddenCategoryProduct), true);
+    assert.equal(isHiddenCatalogProduct(kurtaWithoutExplicitDesc), false);
+
+    const skippedHiddenRes = await syncProductToMerchant(hiddenCategoryProduct, {
+      config: cfg,
+      accessToken: "mock-token",
+    });
+    assert.equal(skippedHiddenRes.status, "skipped");
+    assert.match(skippedHiddenRes.reason, /Hidden\/removed category/);
+    assert.equal(calls.length, 1);
+
     const delRes = await deleteProductFromMerchant(readyProduct, {
       config: cfg,
       accessToken: "mock-token",
@@ -647,16 +668,24 @@ test("builds Merchant v1 payloads, syncs create/update/delete calls, and runs da
       {
         find: () => ({
           sort: () => ({
-            lean: async () => [readyProduct, kurtaWithoutExplicitDesc, missingBrandProduct],
+            lean: async () => [
+              readyProduct,
+              kurtaWithoutExplicitDesc,
+              missingBrandProduct,
+              hiddenCategoryProduct,
+            ],
           }),
         }),
       },
       { config: cfg, accessToken: "mock-token" }
     );
     assert.equal(batchRes.status, "ok");
-    assert.equal(batchRes.total, 3);
+    assert.equal(batchRes.total, 4);
     assert.equal(batchRes.synced, 2);
-    assert.equal(batchRes.skipped, 1);
+    assert.equal(batchRes.skipped, 2);
+    assert.equal(batchRes.hidden, 1);
+    assert.equal(batchRes.hiddenProducts.length, 1);
+    assert.equal(batchRes.hiddenProducts[0].id, "6b11087c24dfa06c4b21ee88");
     assert.equal(batchRes.failed, 0);
   } finally {
     globalThis.fetch = prevFetch;
