@@ -8,7 +8,6 @@ import {
   SHOP_PHONE,
   WHATSAPP_NUMBER,
   SHOP_HOURS,
-  MAP_EMBED_URL,
   isShopFieldConfigured,
   getShopDirectionsUrl,
 } from "./shopConfig";
@@ -83,7 +82,6 @@ function VisitShopPage({
 
   const showAddress = isShopFieldConfigured(SHOP_ADDRESS);
   const showHours = isShopFieldConfigured(SHOP_HOURS);
-  const showMap = isShopFieldConfigured(MAP_EMBED_URL) && /^https?:\/\//i.test(MAP_EMBED_URL);
   const directionsUrl = getShopDirectionsUrl();
   const cleanPhoneHref = `tel:${SHOP_PHONE.replace(/[^+\d]/g, "")}`;
   const whatsappText = encodeURIComponent(
@@ -233,18 +231,6 @@ function VisitShopPage({
               </a>
             )}
           </div>
-
-          {showMap && (
-            <div className="visit-map-wrap">
-              <iframe
-                title={`${SHOP_NAME} Store Location`}
-                src={MAP_EMBED_URL}
-                className="visit-map-frame"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
-            </div>
-          )}
         </div>
 
         <div className="visit-form-card">

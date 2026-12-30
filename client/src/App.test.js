@@ -121,7 +121,7 @@ test("renders shopping choice cards, /visit-shop page without placeholders, and 
     "href",
     expect.stringContaining("https://www.google.com/maps/search/?api=1&query=")
   );
-  expect(screen.getByTitle(/Indian Fashion Store Location/i)).toBeInTheDocument();
+  expect(screen.queryByTitle(/Indian Fashion Store Location/i)).not.toBeInTheDocument();
   expect(screen.getAllByText(/Vadnagar, Gujarat - 384355/i).length).toBeGreaterThanOrEqual(1);
   expect(screen.getAllByText(/વડનગર, ગુજરાત - ૩૮૪૩૫૫/).length).toBeGreaterThanOrEqual(1);
   expect(screen.getAllByText(/Monday to Saturday: 9:00 AM to 7:30 PM/i).length).toBeGreaterThanOrEqual(1);
