@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import "./Dashboard.css";
 import VisitShopPage from "./VisitShopPage";
 import ReturnPolicyPage from "./ReturnPolicyPage";
@@ -162,11 +162,203 @@ const isRemovedCategory = (text = "") => {
   return REMOVED_CATEGORIES.some((term) => lower.includes(term));
 };
 
-const toResponsiveProductThumb = (url, width = 480) => {
+const FALLBACK_PRODUCT_IMG =
+  "https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?auto=format&fit=crop&q=80&w=1000";
+
+const normalizeImageCacheKey = (url = "") => {
+  const clean = String(url || "").trim();
+  if (!clean) return "";
+  try {
+    const parsed = new URL(clean, typeof window !== "undefined" ? window.location.origin : "https://indiangarment.vercel.app");
+    parsed.searchParams.delete("w");
+    parsed.searchParams.delete("fmt");
+    parsed.searchParams.delete("_r");
+    return parsed.toString();
+  } catch {
+    return clean;
+  }
+};
+
+const resolveLocalThumb = (url = "") => {
+  if (typeof window === "undefined" || !window.__LOCAL_THUMBS__) return "";
+  const key = normalizeImageCacheKey(url);
+  return key && typeof window.__LOCAL_THUMBS__[key] === "string"
+    ? window.__LOCAL_THUMBS__[key]
+    : "";
+};
+
+const toResponsiveProductThumb = (url, width = 480, { skipLocal = false } = {}) => {
   const raw = String(url || "").trim();
-  if (!raw || !raw.includes("/api/products/") || /[?&]w=/.test(raw)) return raw;
+  if (!raw) return raw;
+  if (!skipLocal && width <= 480) {
+    const localThumb = resolveLocalThumb(raw);
+    if (localThumb) return localThumb;
+  }
+  if (!raw.includes("/api/products/") || /[?&]w=/.test(raw)) return raw;
   return `${raw}${raw.includes("?") ? "&" : "?"}w=${width}`;
 };
+
+const IMG_RETRY_DELAYS_MS = [1500, 3000, 5000, 8000];
+
+const SmartProductImg = React.memo(function SmartProductImg({
+  src,
+  remoteSrc = "",
+  previewSrc = "",
+  alt,
+  className = "",
+  style,
+  loading = "lazy",
+  fetchpriority,
+  decoding = "async",
+  showLoadingText = true,
+}) {
+  const initialSrc = String(src || "").trim() || FALLBACK_PRODUCT_IMG;
+  const fallbackRemote = String(remoteSrc || src || "").trim();
+  const [imgState, setImgState] = useState({
+    baseSrc: initialSrc,
+    activeSrc: initialSrc,
+    status: "loading",
+    retryCount: 0,
+    isWaking: false,
+  });
+  const imgElRef = useRef(null);
+  const retryTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    const nextSrc = String(src || "").trim() || FALLBACK_PRODUCT_IMG;
+    setImgState({
+      baseSrc: nextSrc,
+      activeSrc: nextSrc,
+      status: "loading",
+      retryCount: 0,
+      isWaking: false,
+    });
+  }, [src]);
+
+  useEffect(() => {
+    const el = imgElRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImgState((prev) => (prev.status === "loaded" ? prev : { ...prev, status: "loaded", isWaking: false }));
+    }
+  }, [imgState.activeSrc]);
+
+  useEffect(() => {
+    if (imgState.status !== "loading" || imgState.retryCount <= 0) return undefined;
+    const delayMs = IMG_RETRY_DELAYS_MS[imgState.retryCount - 1] || 3000;
+    const retryTarget = fallbackRemote || imgState.baseSrc;
+    const attempt = imgState.retryCount;
+    const timer = setTimeout(() => {
+      const sep = retryTarget.includes("?") ? "&" : "?";
+      setImgState((curr) =>
+        curr.baseSrc !== imgState.baseSrc || curr.status !== "loading"
+          ? curr
+          : { ...curr, activeSrc: `${retryTarget}${sep}_r=${attempt}` }
+      );
+    }, delayMs);
+    retryTimerRef.current = timer;
+    return () => {
+      clearTimeout(timer);
+      if (retryTimerRef.current === timer) retryTimerRef.current = null;
+    };
+  }, [imgState.baseSrc, imgState.retryCount, imgState.status, fallbackRemote]);
+
+  const handleLoad = () => {
+    setImgState((prev) =>
+      prev.status === "loaded" ? prev : { ...prev, status: "loaded", isWaking: false }
+    );
+  };
+
+  const handleError = () => {
+    setImgState((prev) => {
+      if (prev.activeSrc === FALLBACK_PRODUCT_IMG || prev.status === "fallback") {
+        return prev;
+      }
+
+      // If a pre-cached /catalog-img/ asset failed or was missing, immediately switch to Render API URL
+      if (
+        prev.activeSrc.startsWith("/catalog-img/") &&
+        fallbackRemote &&
+        fallbackRemote !== prev.activeSrc
+      ) {
+        return {
+          ...prev,
+          activeSrc: fallbackRemote,
+          status: "loading",
+          isWaking: true,
+        };
+      }
+
+      // Auto-retry transient cold-start timeouts / 502 / 503 for backend product photos
+      const retryTarget = fallbackRemote || prev.baseSrc;
+      if (retryTarget.includes("/api/products/") && prev.retryCount < IMG_RETRY_DELAYS_MS.length) {
+        return {
+          ...prev,
+          retryCount: prev.retryCount + 1,
+          status: "loading",
+          isWaking: true,
+        };
+      }
+
+      return {
+        ...prev,
+        activeSrc: FALLBACK_PRODUCT_IMG,
+        status: "fallback",
+        isWaking: false,
+      };
+    });
+  };
+
+  const isLoading = imgState.status === "loading";
+  const hasPreview = Boolean(previewSrc && previewSrc !== imgState.activeSrc);
+
+  return (
+    <>
+      {isLoading && hasPreview && (
+        <img
+          src={previewSrc}
+          alt=""
+          aria-hidden="true"
+          className={`ig-img-preview ${className}`.trim()}
+          style={style}
+        />
+      )}
+      <img
+        ref={imgElRef}
+        src={imgState.activeSrc}
+        alt={alt}
+        className={`${className} ${isLoading ? "is-img-loading" : "is-img-ready"}`.trim()}
+        style={style}
+        loading={loading}
+        fetchpriority={fetchpriority}
+        decoding={decoding}
+        onLoad={handleLoad}
+        onError={handleError}
+      />
+      {isLoading &&
+        (hasPreview ? (
+          showLoadingText && (
+            <span className="ig-img-hd-badge" role="status" aria-live="polite">
+              <span className="ig-img-spinner small" aria-hidden="true" />
+              Loading HD...
+            </span>
+          )
+        ) : (
+          <div className="ig-img-loading-overlay" role="status" aria-live="polite">
+            <span className="ig-img-spinner" aria-hidden="true" />
+            {showLoadingText && (
+              <span className="ig-img-loading-label">
+                {imgState.isWaking ? "Waking server, loading..." : "Loading photo..."}
+              </span>
+            )}
+          </div>
+        ))}
+    </>
+  );
+});
 
 const ProductCard = React.memo(function ProductCard({
   product,
@@ -177,7 +369,6 @@ const ProductCard = React.memo(function ProductCard({
   onToggleWishlist,
   onShare,
   onAddToCart,
-  onImgError,
 }) {
   const rawPrice = product.price !== undefined && product.price !== null ? Number(product.price) : 999;
   const originalPrice =
@@ -192,6 +383,7 @@ const ProductCard = React.memo(function ProductCard({
   const cardImages = getProductImages(product);
   const isOutOfStock = product.inStock === false;
   const cardImgSrc = toResponsiveProductThumb(cardImages[0], 480);
+  const cardRemoteSrc = toResponsiveProductThumb(cardImages[0], 480, { skipLocal: true });
 
   return (
     <div
@@ -199,13 +391,14 @@ const ProductCard = React.memo(function ProductCard({
       onClick={() => onOpen(product)}
     >
       <div className="product-image-container">
-        <img
+        <SmartProductImg
           src={cardImgSrc}
+          remoteSrc={cardRemoteSrc}
           alt={`${product.name}${product.fabric ? ` (${product.fabric})` : ""} — ${product.category || "Menswear"}`}
-          onError={onImgError}
           loading={idx < 2 ? "eager" : "lazy"}
           fetchpriority={idx < 2 ? "high" : "auto"}
           decoding="async"
+          showLoadingText={true}
         />
 
         {cardImages.length > 1 && (
@@ -1409,7 +1602,6 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       onToggleWishlist={toggleWishlist}
       onShare={handleShareProduct}
       onAddToCart={addToCart}
-      onImgError={handleImgError}
     />
   );
 
@@ -1461,11 +1653,14 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                     setZoomOrigin(`${xPct}% ${yPct}%`);
                   }}
                 >
-                  <img
+                  <SmartProductImg
                     src={activePhotoUrl}
+                    remoteSrc={activePhotoUrl}
+                    previewSrc={resolveLocalThumb(activePhotoUrl)}
                     alt={`${selectedProduct.name} — view ${safeImageIndex + 1}`}
                     style={isImageZoomed ? { transformOrigin: zoomOrigin } : undefined}
-                    onError={handleImgError}
+                    loading="eager"
+                    showLoadingText={true}
                   />
                   <button
                     type="button"
@@ -1520,10 +1715,12 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                           setActiveImageIndex(idx);
                         }}
                       >
-                        <img
-                          src={src}
+                        <SmartProductImg
+                          src={toResponsiveProductThumb(src, 480)}
+                          remoteSrc={src}
                           alt={`${selectedProduct.name} thumbnail ${idx + 1}`}
-                          onError={handleImgError}
+                          loading="lazy"
+                          showLoadingText={false}
                         />
                       </button>
                     ))}
@@ -1764,7 +1961,15 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                             className="related-product-card"
                             onClick={() => openProductModal(rel)}
                           >
-                            <img src={toResponsiveProductThumb(relImgs[0], 480)} alt={rel.name} loading="lazy" onError={handleImgError} />
+                            <div className="related-product-thumb-wrap">
+                              <SmartProductImg
+                                src={toResponsiveProductThumb(relImgs[0], 480)}
+                                remoteSrc={toResponsiveProductThumb(relImgs[0], 480, { skipLocal: true })}
+                                alt={rel.name}
+                                loading="lazy"
+                                showLoadingText={false}
+                              />
+                            </div>
                             <div className="related-product-info">
                               <strong>{rel.name}</strong>
                               <span>₹{Number(rel.price || 0).toLocaleString("en-IN")}</span>

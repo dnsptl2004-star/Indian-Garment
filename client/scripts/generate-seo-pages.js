@@ -110,7 +110,7 @@ function toPublicCatalogProduct(product) {
   return out;
 }
 
-function serializeSnapshotScript(products) {
+function serializeSnapshotScript(products, localThumbs = null) {
   const safeList = (Array.isArray(products) ? products : [])
     .map(toPublicCatalogProduct)
     .filter((p) => p && !isRemovedCategory(p.category) && !isRemovedCategory(p.name));
@@ -118,7 +118,88 @@ function serializeSnapshotScript(products) {
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
-  return `<script>window.__CATALOG_SNAPSHOT__=${safeJson};</script>`;
+  let scripts = `<script>window.__CATALOG_SNAPSHOT__=${safeJson};</script>`;
+  if (localThumbs && Object.keys(localThumbs).length > 0) {
+    const thumbsJson = JSON.stringify(localThumbs)
+      .replace(/</g, "\\u003c")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+    scripts += `\n  <script>window.__LOCAL_THUMBS__=${thumbsJson};</script>`;
+  }
+  return scripts;
+}
+
+function normalizeImageCacheKey(url) {
+  const clean = String(url || "").trim();
+  if (!clean) return "";
+  try {
+    const parsed = new URL(clean);
+    parsed.searchParams.delete("w");
+    parsed.searchParams.delete("fmt");
+    parsed.searchParams.delete("_r");
+    return parsed.toString();
+  } catch {
+    return clean;
+  }
+}
+
+async function cacheLocalProductImages(
+  products,
+  buildDir,
+  { fetchImpl = (...args) => globalThis.fetch(...args), concurrency = 5 } = {}
+) {
+  const localThumbs = {};
+  if (!buildDir || !Array.isArray(products) || products.length === 0) return localThumbs;
+
+  const outDir = path.join(buildDir, "catalog-img", "products");
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const jobs = [];
+  for (const product of products) {
+    const id = String(product?._id || product?.id || "").trim();
+    if (!id) continue;
+    const urls = resolveProductImages(product);
+    urls.forEach((rawUrl, idx) => {
+      if (!rawUrl || !rawUrl.includes("/api/products/")) return;
+      const normalized = normalizeImageCacheKey(rawUrl);
+      if (!normalized || localThumbs[normalized]) return;
+      let versionTag = "1";
+      try {
+        const u = new URL(normalized);
+        versionTag = (u.searchParams.get("v") || "1").replace(/[^a-zA-Z0-9_-]/g, "");
+      } catch {}
+      const fetchUrl = `${normalized}${normalized.includes("?") ? "&" : "?"}w=480`;
+      const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
+      const fileName = `${safeId}-${versionTag}-${idx}.webp`;
+      jobs.push({ normalized, fetchUrl, fileName, filePath: path.join(outDir, fileName) });
+    });
+  }
+
+  for (let i = 0; i < jobs.length; i += concurrency) {
+    const batch = jobs.slice(i, i + concurrency);
+    await Promise.all(
+      batch.map(async (job) => {
+        try {
+          const res = await fetchImpl(job.fetchUrl, {
+            headers: { Accept: "image/webp" },
+            signal:
+              typeof AbortSignal !== "undefined" && AbortSignal.timeout
+                ? AbortSignal.timeout(8000)
+                : undefined,
+          });
+          if (!res.ok) return;
+          const ct = String(res.headers.get("content-type") || "").toLowerCase();
+          if (!ct.startsWith("image/")) return;
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (!buf.length) return;
+          fs.writeFileSync(job.filePath, buf);
+          localThumbs[job.normalized] = `/catalog-img/products/${job.fileName}`;
+        } catch {}
+      })
+    );
+  }
+
+  return localThumbs;
 }
 
 function formatSnapshotAge(ageMs) {
@@ -300,6 +381,7 @@ function buildSeoHtml(
     extraHeadHtml = "",
     initialBodyHtml = "",
     catalogSnapshot = null,
+    localThumbs = null,
     buildDir = null,
   }
 ) {
@@ -347,7 +429,9 @@ function buildSeoHtml(
     `<meta name="twitter:image" content="${safeImage}" />`
   );
 
-  const snapshotScript = Array.isArray(catalogSnapshot) ? serializeSnapshotScript(catalogSnapshot) : "";
+  const snapshotScript = Array.isArray(catalogSnapshot)
+    ? serializeSnapshotScript(catalogSnapshot, localThumbs)
+    : "";
   const combinedExtraHead = [snapshotScript, extraHeadHtml].filter(Boolean).join("\n  ");
   if (combinedExtraHead) {
     html = html.replace(/<\/head>/i, () => `  ${combinedExtraHead}\n</head>`);
@@ -379,7 +463,7 @@ function wrapStorefrontShell(innerHtml) {
   );
 }
 
-function buildHomeInitialBody(products) {
+function buildHomeInitialBody(products, localThumbs = null) {
   const itemsHtml = products
     .map((p) => {
       const id = encodeURIComponent(String(p._id));
@@ -390,9 +474,12 @@ function buildHomeInitialBody(products) {
       const desc = escapeHtml(buildFactualProductDescription(p));
       const stock = p.inStock === false ? "Out of Stock" : "In Stock";
       const rawImgUrl = resolveProductImage(p);
-      const cardImgUrl = rawImgUrl.includes("/api/products/")
-        ? `${rawImgUrl}${rawImgUrl.includes("?") ? "&" : "?"}w=480`
-        : rawImgUrl;
+      const localThumb = localThumbs?.[normalizeImageCacheKey(rawImgUrl)];
+      const cardImgUrl =
+        localThumb ||
+        (rawImgUrl.includes("/api/products/")
+          ? `${rawImgUrl}${rawImgUrl.includes("?") ? "&" : "?"}w=480`
+          : rawImgUrl);
       const imgUrl = escapeHtml(cardImgUrl);
       return (
         `<article class="product-card">` +
@@ -433,7 +520,7 @@ function buildHomeInitialBody(products) {
   );
 }
 
-function buildProductInitialBody(product) {
+function buildProductInitialBody(product, localThumbs = null) {
   const name = escapeHtml(product.name || "Garment");
   const price = Number(product.price || 0).toLocaleString("en-IN");
   const mrp =
@@ -447,7 +534,8 @@ function buildProductInitialBody(product) {
     ? escapeHtml(product.size.join(", "))
     : "M, L, XL";
   const stock = product.inStock === false ? "Out of Stock" : "In Stock";
-  const imgUrl = escapeHtml(resolveProductImage(product));
+  const rawImgUrl = resolveProductImage(product);
+  const imgUrl = escapeHtml(localThumbs?.[normalizeImageCacheKey(rawImgUrl)] || rawImgUrl);
 
   return wrapStorefrontShell(
     `<section class="visit-shop-page"><article class="visit-info-card">` +
@@ -545,6 +633,8 @@ async function runBuildSeo({
   const rawBaseHtml = fs.readFileSync(indexHtmlPath, "utf8");
   const baseHtml = prioritizeMainCss(rawBaseHtml, buildDir);
   const { products, source, seedTimestamp, seedAgeText } = await fetchCatalogSnapshot(seedPath);
+  const localThumbs = source === "api" ? await cacheLocalProductImages(products, buildDir) : {};
+  const cachedThumbCount = Object.keys(localThumbs).length;
 
   // 1. Write sitemap.xml with all public pages and /product/<id> URLs
   fs.writeFileSync(path.join(buildDir, "sitemap.xml"), buildSitemapXml(products), "utf8");
@@ -558,7 +648,8 @@ async function runBuildSeo({
     description: homeDesc,
     canonicalUrl: `${BASE_URL}/`,
     catalogSnapshot: products,
-    initialBodyHtml: buildHomeInitialBody(products),
+    localThumbs,
+    initialBodyHtml: buildHomeInitialBody(products, localThumbs),
   });
   fs.writeFileSync(indexHtmlPath, homeHtml, "utf8");
 
@@ -569,6 +660,7 @@ async function runBuildSeo({
       "Visit Indian Fashion near Nagrik Bank, Mator Bazar, Vadnagar 384355 to try garments and Shooting & Shirting fabrics in person. Call +918866398458.",
     canonicalUrl: `${BASE_URL}/visit-shop`,
     catalogSnapshot: products,
+    localThumbs,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page"><article class="visit-info-card"><h2>Visit Indian Fashion in Vadnagar</h2><p><strong>Business Name:</strong> Ramanlal Somachandas Patel, Indian Fashion (Indian Garment • Indian Kapad / ઇન્ડિયન કાપડ)</p><p><strong>Address:</strong> Mator Bazar, Near Vadnagar Nagrik Sahakari Bank, Vadnagar, Gujarat 384355</p><p><strong>Opening Hours:</strong> Monday to Saturday: 9:00 AM to 7:30 PM | Sunday: Closed</p><p><strong>Phone / WhatsApp:</strong> +918866398458</p></article></section>`
     ),
@@ -582,6 +674,7 @@ async function runBuildSeo({
       "No change-of-mind returns. 2-day exchange for size or fit with tags and bill, or replacement/refund for damaged, defective or wrong items in Vadnagar.",
     canonicalUrl: `${BASE_URL}/return-policy`,
     catalogSnapshot: products,
+    localThumbs,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page return-policy-page"><article class="visit-info-card return-policy-card"><h2>Return and Exchange Policy</h2><p>We do not accept returns for change of mind.</p><p>Exchange for size or fit is available within 2 days of delivery. The item must be unused, unwashed and unaltered, with its tags and bill.</p><p>If you receive a damaged, defective or wrong item, contact us within 2 days of delivery. We will replace it, or refund you if a replacement is not available.</p><p>Delivery is available only in Vadnagar, pincode 384355.</p><p>To request an exchange or report a problem, call +918866398458 or visit our shop near Nagrik Bank, Mator Bajaar, Vadnagar 384355.</p></article></section>`
     ),
@@ -595,6 +688,7 @@ async function runBuildSeo({
       "Privacy Policy for Ramanlal Somachandas Patel, Indian Fashion in Vadnagar 384355 covering account sign-in, orders, and visit requests.",
     canonicalUrl: `${BASE_URL}/privacy-policy`,
     catalogSnapshot: products,
+    localThumbs,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page return-policy-page"><article class="visit-info-card return-policy-card"><h2>Privacy Policy</h2><p>Ramanlal Somachandas Patel, Indian Fashion collects customer name, email, phone number, and Vadnagar (384355) delivery address solely for account sign-in, order fulfillment, and shop visit scheduling. Contact +918866398458.</p></article></section>`
     ),
@@ -608,6 +702,7 @@ async function runBuildSeo({
       "Order confirmation for your recent online purchase at Ramanlal Somachandas Patel, Indian Fashion, Mator Bazar, Vadnagar 384355.",
     canonicalUrl: `${BASE_URL}/order-success`,
     catalogSnapshot: products,
+    localThumbs,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page"><article class="visit-info-card"><h2>Order Confirmation</h2><p>Confirmed orders at Ramanlal Somachandas Patel, Indian Fashion are displayed after checkout completion.</p></article></section>`
     ),
@@ -620,6 +715,7 @@ async function runBuildSeo({
       "Manage your Indian Fashion account, default garment size preferences, saved addresses, and Vadnagar (384355) local delivery availability.",
     canonicalUrl: `${BASE_URL}/settings`,
     catalogSnapshot: products,
+    localThumbs,
     initialBodyHtml: wrapStorefrontShell(
       `<section class="visit-shop-page"><article class="visit-info-card"><h2>Settings</h2><p>Manage garment preferences and Vadnagar (384355) delivery options.</p></article></section>`
     ),
@@ -638,14 +734,15 @@ async function runBuildSeo({
       canonicalUrl,
       ogImage: resolveProductImage(product),
       catalogSnapshot: products,
+      localThumbs,
       extraHeadHtml: buildProductJsonLd(product, canonicalUrl),
-      initialBodyHtml: buildProductInitialBody(product),
+      initialBodyHtml: buildProductInitialBody(product, localThumbs),
     });
     fs.writeFileSync(path.join(productOutDir, `${pid}.html`), productHtml, "utf8");
   }
 
   console.log(
-    `SEO pages generated (${source}${seedTimestamp ? ` ${seedTimestamp}, ${seedAgeText} old` : ""}): home, visit-shop, return-policy, sitemap.xml, and ${products.length} product page(s).`
+    `SEO pages generated (${source}${seedTimestamp ? ` ${seedTimestamp}, ${seedAgeText} old` : ""}): home, visit-shop, return-policy, sitemap.xml, ${products.length} product page(s), and ${cachedThumbCount} cached local thumb(s).`
   );
   return { count: products.length, source };
 }
@@ -663,9 +760,11 @@ module.exports = {
   buildProductTitle,
   buildSeoHtml,
   buildSitemapXml,
+  cacheLocalProductImages,
   fetchCatalogSnapshot,
   filterPublicCatalog,
   formatSnapshotAge,
+  normalizeImageCacheKey,
   runBuildSeo,
   serializeSnapshotScript,
   toPublicCatalogProduct,

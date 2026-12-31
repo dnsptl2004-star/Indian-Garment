@@ -236,8 +236,11 @@ const cacheProductImage = async (productId, imgString, updatedAt, index = 0) => 
   const entry = await buildCompressedImageEntry(imgString, updatedAt);
   if (!entry) return null;
   const id = String(productId);
-  imageCache.set(`${id}:${index}`, entry);
+  const cacheKey = `${id}:${index}`;
+  imageCache.set(cacheKey, entry);
   if (index === 0) imageCache.set(id, entry);
+  // Pre-warm the 480px card thumbnail variant in RAM so first storefront load skips Sharp work
+  getImageVariant(entry, cacheKey, 480, false).catch(() => {});
   return entry;
 };
 
@@ -430,8 +433,12 @@ const warmImageCacheAsync = async () => {
     })
       .select("_id img images updatedAt")
       .lean();
-    for (const doc of docs) {
-      await cacheProductImages(doc._id, doc.img, doc.images, doc.updatedAt);
+    const batchSize = 4;
+    for (let i = 0; i < docs.length; i += batchSize) {
+      const batch = docs.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map((doc) => cacheProductImages(doc._id, doc.img, doc.images, doc.updatedAt))
+      );
     }
     console.log(`🖼️ Image binary cache warmed (${docs.length} products)`);
   } catch (err) {
@@ -894,7 +901,7 @@ app.get(["/api/products/:id/image", "/api/products/:id/image/:index"], async (re
 
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
     res.setHeader("Vary", "Accept");
     res.setHeader("ETag", servedEntry.etag);
 

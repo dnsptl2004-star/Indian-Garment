@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 import Dashboard, {
   getProductSizes,
@@ -1058,5 +1058,94 @@ test("renders AdminDashboard analytics, customer search, inventory stock filter,
     expect(screen.getByText(/1 order$/i)).toBeInTheDocument();
   } finally {
     getSpy.mockRestore();
+  }
+});
+
+test("shows loading photo indicator, retries backend images on cold-start error, and caches local thumbs at build time", async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { buildSeoHtml, cacheLocalProductImages } = require("../scripts/generate-seo-pages");
+
+  // 1. Build-time thumbnail cache writes local WebP files and embeds window.__LOCAL_THUMBS__
+  const tmpBuildDir = fs.mkdtempSync(path.join(os.tmpdir(), "ig-local-thumbs-"));
+  try {
+    const sampleProducts = [
+      {
+        _id: "6769aaaa1111222233334444",
+        name: "Classic Silk Kurta",
+        category: "Kurta",
+        price: 1499,
+        img: "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image?v=555",
+      },
+    ];
+    const localThumbs = await cacheLocalProductImages(sampleProducts, tmpBuildDir, {
+      fetchImpl: async () => ({
+        ok: true,
+        headers: { get: () => "image/webp" },
+        arrayBuffer: async () => Buffer.from("RIFFxxxxWEBPVP8 "),
+      }),
+    });
+    const expectedKey =
+      "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image?v=555";
+    expect(localThumbs[expectedKey]).toBe(
+      "/catalog-img/products/6769aaaa1111222233334444-555-0.webp"
+    );
+    expect(
+      fs.existsSync(
+        path.join(tmpBuildDir, "catalog-img", "products", "6769aaaa1111222233334444-555-0.webp")
+      )
+    ).toBe(true);
+
+    const baseHtml = fs.readFileSync(path.resolve(__dirname, "..", "public", "index.html"), "utf8");
+    const htmlWithThumbs = buildSeoHtml(baseHtml, {
+      title: "Test | Indian Fashion",
+      description: "Test description",
+      canonicalUrl: "https://indiangarment.vercel.app/",
+      catalogSnapshot: sampleProducts,
+      localThumbs,
+    });
+    expect(htmlWithThumbs).toContain("window.__LOCAL_THUMBS__=");
+    expect(htmlWithThumbs).toContain("/catalog-img/products/6769aaaa1111222233334444-555-0.webp");
+  } finally {
+    fs.rmSync(tmpBuildDir, { recursive: true, force: true });
+  }
+
+  // 2. Runtime SmartProductImg shows loading state and auto-retries Render API images on cold-start errors
+  window.history.pushState({}, "", "/");
+  const coldStartProduct = {
+    _id: "6769bbbb1111222233334444",
+    name: "Cold Start Kurta",
+    category: "Kurta",
+    price: 1299,
+    inStock: true,
+    size: ["L"],
+    img: "https://indian-garment-5dyf.onrender.com/api/products/6769bbbb1111222233334444/image?v=777",
+  };
+  window.__CATALOG_SNAPSHOT__ = [coldStartProduct];
+  delete window.__LOCAL_THUMBS__;
+  const getSpy = jest.spyOn(authApi, "get").mockResolvedValue({ data: [coldStartProduct] });
+
+  try {
+    render(<App />);
+    const imgEl = await screen.findByAltText("Cold Start Kurta — Kurta");
+    expect(screen.getByText(/Loading photo\.\.\./i)).toBeInTheDocument();
+
+    jest.useFakeTimers();
+    fireEvent.error(imgEl);
+    expect(screen.getByText(/Waking server, loading\.\.\./i)).toBeInTheDocument();
+
+    act(() => {
+      jest.advanceTimersByTime(1600);
+    });
+    expect(imgEl.getAttribute("src")).toContain("_r=1");
+
+    fireEvent.load(imgEl);
+    expect(screen.queryByText(/Waking server, loading\.\.\./i)).not.toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+    getSpy.mockRestore();
+    delete window.__CATALOG_SNAPSHOT__;
+    localStorage.removeItem("ig_products_cache_v2");
   }
 });
