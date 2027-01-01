@@ -4,7 +4,13 @@ import Product from "./models/Product.js";
 
 dotenv.config();
 
-await mongoose.connect(process.env.MONGO_URI || "mongodb+srv://Dhruv:Dhruv123@cluster0.ddark6d.mongodb.net/indian_garment?retryWrites=true&w=majority");
+const mongoUri = String(process.env.MONGO_URI || "").trim();
+if (!mongoUri) {
+  console.error("Missing MONGO_URI environment variable.");
+  process.exit(1);
+}
+
+await mongoose.connect(mongoUri);
 
 const products = [
   {

@@ -179,22 +179,56 @@ const normalizeImageCacheKey = (url = "") => {
   }
 };
 
-const resolveLocalThumb = (url = "") => {
+const resolveLocalThumb = (url = "", width = 480) => {
   if (typeof window === "undefined" || !window.__LOCAL_THUMBS__) return "";
-  const key = normalizeImageCacheKey(url);
-  return key && typeof window.__LOCAL_THUMBS__[key] === "string"
-    ? window.__LOCAL_THUMBS__[key]
-    : "";
+  const map = window.__LOCAL_THUMBS__;
+  const normalized = normalizeImageCacheKey(url);
+  if (!normalized) return "";
+
+  if (width <= 480) {
+    const w480Key = `${normalized}${normalized.includes("?") ? "&" : "?"}w=480`;
+    if (typeof map[w480Key] === "string") return map[w480Key];
+  }
+  if (typeof map[normalized] === "string") return map[normalized];
+
+  // Fallback for legacy cached/seed products whose URL omitted ?v=
+  try {
+    const parsed = new URL(normalized);
+    if (!parsed.searchParams.has("v") && parsed.pathname.includes("/api/products/")) {
+      const entries = Object.entries(map);
+      if (width <= 480) {
+        const w480Hit = entries.find(([k]) => {
+          try {
+            const u = new URL(k);
+            return u.pathname === parsed.pathname && u.searchParams.get("w") === "480";
+          } catch {
+            return false;
+          }
+        });
+        if (w480Hit && typeof w480Hit[1] === "string") return w480Hit[1];
+      }
+      const pathHit = entries.find(([k]) => {
+        try {
+          const u = new URL(k);
+          return u.pathname === parsed.pathname && !u.searchParams.has("w");
+        } catch {
+          return false;
+        }
+      });
+      if (pathHit && typeof pathHit[1] === "string") return pathHit[1];
+    }
+  } catch {}
+  return "";
 };
 
 const toResponsiveProductThumb = (url, width = 480, { skipLocal = false } = {}) => {
   const raw = String(url || "").trim();
   if (!raw) return raw;
-  if (!skipLocal && width <= 480) {
-    const localThumb = resolveLocalThumb(raw);
+  if (!skipLocal) {
+    const localThumb = resolveLocalThumb(raw, width);
     if (localThumb) return localThumb;
   }
-  if (!raw.includes("/api/products/") || /[?&]w=/.test(raw)) return raw;
+  if (!raw.includes("/api/products/") || width >= 850 || /[?&]w=/.test(raw)) return raw;
   return `${raw}${raw.includes("?") ? "&" : "?"}w=${width}`;
 };
 
@@ -493,20 +527,47 @@ const readSnapshotProducts = () => {
     : [];
 };
 
+const syncCatalogImageVersionsFromSnapshot = (list, snapshotList) => {
+  if (!Array.isArray(list) || !Array.isArray(snapshotList) || snapshotList.length === 0) return list;
+  const byId = new Map(snapshotList.map((item) => [String(item?._id || item?.id || ""), item]));
+  return list.map((item) => {
+    const snap = byId.get(String(item?._id || item?.id || ""));
+    if (!snap) return item;
+    const needsImgVersion =
+      typeof item?.img === "string" &&
+      item.img.includes("/api/products/") &&
+      !item.img.includes("?v=") &&
+      typeof snap.img === "string" &&
+      snap.img.includes("?v=");
+    const needsImagesVersion =
+      Array.isArray(item?.images) &&
+      item.images.some((u) => typeof u === "string" && u.includes("/api/products/") && !u.includes("?v=")) &&
+      Array.isArray(snap.images) &&
+      snap.images.some((u) => typeof u === "string" && u.includes("?v="));
+    if (!needsImgVersion && !needsImagesVersion) return item;
+    return {
+      ...item,
+      ...(needsImgVersion ? { img: snap.img } : {}),
+      ...(needsImagesVersion ? { images: snap.images } : {}),
+    };
+  });
+};
+
 const readCachedProducts = () => {
+  const snapshot = readSnapshotProducts();
   try {
     localStorage.removeItem("ig_products_cache");
     const raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return filterGarmentCatalog(parsed);
+        return syncCatalogImageVersionsFromSnapshot(filterGarmentCatalog(parsed), snapshot);
       }
     }
   } catch {
     // Ignore invalid storage JSON and fall back to embedded snapshot
   }
-  return readSnapshotProducts();
+  return snapshot;
 };
 
 function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAdmin }) {
@@ -987,7 +1048,10 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
             const seedRes = await fetch("/catalog-seed.json");
             if (seedRes.ok) {
               const seedData = await seedRes.json();
-              const cleanSeed = filterGarmentCatalog(seedData);
+              const cleanSeed = syncCatalogImageVersionsFromSnapshot(
+                filterGarmentCatalog(seedData),
+                readSnapshotProducts()
+              );
               if (cleanSeed.length > 0) {
                 setProducts(cleanSeed);
                 productsRef.current = cleanSeed;
@@ -1654,9 +1718,9 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                   }}
                 >
                   <SmartProductImg
-                    src={activePhotoUrl}
+                    src={toResponsiveProductThumb(activePhotoUrl, 850)}
                     remoteSrc={activePhotoUrl}
-                    previewSrc={resolveLocalThumb(activePhotoUrl)}
+                    previewSrc={toResponsiveProductThumb(activePhotoUrl, 480)}
                     alt={`${selectedProduct.name} — view ${safeImageIndex + 1}`}
                     style={isImageZoomed ? { transformOrigin: zoomOrigin } : undefined}
                     loading="eager"

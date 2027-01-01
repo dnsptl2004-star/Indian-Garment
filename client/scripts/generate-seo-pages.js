@@ -52,14 +52,15 @@ const PUBLIC_PRODUCT_FIELDS = [
   "reviews",
 ];
 
-function sanitizeSnapshotImageUrl(rawImg, productId, index = 0) {
+function sanitizeSnapshotImageUrl(rawImg, productId, index = 0, version = null) {
   const clean = String(rawImg || "").trim();
   if (!clean || clean.includes("via.placeholder.com")) return "";
   if (clean.startsWith("data:image/")) {
     if (!productId) return "";
+    const vSuffix = version ? `?v=${encodeURIComponent(String(version))}` : "";
     return index === 0
-      ? `https://indian-garment-5dyf.onrender.com/api/products/${encodeURIComponent(productId)}/image`
-      : `https://indian-garment-5dyf.onrender.com/api/products/${encodeURIComponent(productId)}/image/${index}`;
+      ? `https://indian-garment-5dyf.onrender.com/api/products/${encodeURIComponent(productId)}/image${vSuffix}`
+      : `https://indian-garment-5dyf.onrender.com/api/products/${encodeURIComponent(productId)}/image/${index}${vSuffix}`;
   }
   if (clean.startsWith("/api/")) {
     return `https://indian-garment-5dyf.onrender.com${clean}`;
@@ -95,12 +96,13 @@ function toPublicCatalogProduct(product) {
   out.ratings = Number(product.ratings || 0);
   out.reviews = Number(product.reviews || 0);
 
-  const normalizedImg = sanitizeSnapshotImageUrl(product.img, id, 0);
+  const version = product.updatedAt ? new Date(product.updatedAt).getTime() : null;
+  const normalizedImg = sanitizeSnapshotImageUrl(product.img, id, 0, version);
   const rawList = Array.isArray(product.images) ? product.images : [];
   const normalizedImages = [];
   if (normalizedImg) normalizedImages.push(normalizedImg);
   for (let i = 0; i < rawList.length; i += 1) {
-    const resolved = sanitizeSnapshotImageUrl(rawList[i], id, i);
+    const resolved = sanitizeSnapshotImageUrl(rawList[i], id, i, version);
     if (resolved && !normalizedImages.includes(resolved)) {
       normalizedImages.push(resolved);
     }
@@ -129,6 +131,10 @@ function serializeSnapshotScript(products, localThumbs = null) {
   return scripts;
 }
 
+const API_FETCH_TIMEOUT_MS = 60000;
+const IMAGE_FETCH_TIMEOUT_MS = 30000;
+const IMAGE_FETCH_CONCURRENCY = 3;
+
 function normalizeImageCacheKey(url) {
   const clean = String(url || "").trim();
   if (!clean) return "";
@@ -143,10 +149,75 @@ function normalizeImageCacheKey(url) {
   }
 }
 
+function buildResponsiveCacheKey(normalizedUrl, width) {
+  if (!normalizedUrl) return "";
+  if (!width || width >= 850) return normalizedUrl;
+  return `${normalizedUrl}${normalizedUrl.includes("?") ? "&" : "?"}w=${width}`;
+}
+
+function resolveCachedThumbUrl(localThumbs, rawUrl, width = 480) {
+  if (!localThumbs || !rawUrl) return "";
+  const normalized = normalizeImageCacheKey(rawUrl);
+  if (!normalized) return "";
+  if (width <= 480) {
+    const wKey = buildResponsiveCacheKey(normalized, 480);
+    if (localThumbs[wKey]) return localThumbs[wKey];
+  }
+  if (localThumbs[normalized]) return localThumbs[normalized];
+  return "";
+}
+
+async function fetchImageWithRetries(
+  fetchImpl,
+  url,
+  { timeoutMs = IMAGE_FETCH_TIMEOUT_MS, maxRetries = 2, retryDelayMs = 1000 } = {}
+) {
+  let lastError = "unknown error";
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (attempt > 0 && retryDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, retryDelayMs * attempt));
+    }
+    try {
+      const res = await fetchImpl(url, {
+        headers: { Accept: "image/webp" },
+        signal:
+          typeof AbortSignal !== "undefined" && AbortSignal.timeout
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+      });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        continue;
+      }
+      const ct = String(res.headers.get("content-type") || "").toLowerCase();
+      if (!ct.startsWith("image/")) {
+        lastError = `unexpected content-type "${ct || "none"}"`;
+        continue;
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (!buf.length) {
+        lastError = "empty image body";
+        continue;
+      }
+      return { ok: true, buffer: buf };
+    } catch (err) {
+      lastError = err?.message || "network error";
+    }
+  }
+  return { ok: false, reason: lastError };
+}
+
 async function cacheLocalProductImages(
   products,
   buildDir,
-  { fetchImpl = (...args) => globalThis.fetch(...args), concurrency = 5 } = {}
+  {
+    fetchImpl = (...args) => globalThis.fetch(...args),
+    concurrency = IMAGE_FETCH_CONCURRENCY,
+    timeoutMs = IMAGE_FETCH_TIMEOUT_MS,
+    maxRetries = 2,
+    retryDelayMs = 1000,
+    logger = console,
+  } = {}
 ) {
   const localThumbs = {};
   if (!buildDir || !Array.isArray(products) || products.length === 0) return localThumbs;
@@ -155,6 +226,8 @@ async function cacheLocalProductImages(
   fs.mkdirSync(outDir, { recursive: true });
 
   const jobs = [];
+  const seenKeys = new Set();
+
   for (const product of products) {
     const id = String(product?._id || product?.id || "").trim();
     if (!id) continue;
@@ -162,16 +235,41 @@ async function cacheLocalProductImages(
     urls.forEach((rawUrl, idx) => {
       if (!rawUrl || !rawUrl.includes("/api/products/")) return;
       const normalized = normalizeImageCacheKey(rawUrl);
-      if (!normalized || localThumbs[normalized]) return;
+      if (!normalized) return;
+
       let versionTag = "1";
       try {
         const u = new URL(normalized);
         versionTag = (u.searchParams.get("v") || "1").replace(/[^a-zA-Z0-9_-]/g, "");
       } catch {}
-      const fetchUrl = `${normalized}${normalized.includes("?") ? "&" : "?"}w=480`;
       const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
-      const fileName = `${safeId}-${versionTag}-${idx}.webp`;
-      jobs.push({ normalized, fetchUrl, fileName, filePath: path.join(outDir, fileName) });
+
+      // 1. Gallery / product-page image (full 850px quality, keyed by normalized URL with ?v=)
+      if (!seenKeys.has(normalized)) {
+        seenKeys.add(normalized);
+        const galleryFile = `${safeId}-${versionTag}-${idx}.webp`;
+        jobs.push({
+          productId: id,
+          cacheKey: normalized,
+          fetchUrl: normalized,
+          publicPath: `/catalog-img/products/${galleryFile}`,
+          filePath: path.join(outDir, galleryFile),
+        });
+      }
+
+      // 2. Card / thumbnail-strip image (480px WebP, keyed by normalized URL + w=480)
+      const w480Key = buildResponsiveCacheKey(normalized, 480);
+      if (!seenKeys.has(w480Key)) {
+        seenKeys.add(w480Key);
+        const thumbFile = `${safeId}-${versionTag}-${idx}-w480.webp`;
+        jobs.push({
+          productId: id,
+          cacheKey: w480Key,
+          fetchUrl: w480Key,
+          publicPath: `/catalog-img/products/${thumbFile}`,
+          filePath: path.join(outDir, thumbFile),
+        });
+      }
     });
   }
 
@@ -179,22 +277,19 @@ async function cacheLocalProductImages(
     const batch = jobs.slice(i, i + concurrency);
     await Promise.all(
       batch.map(async (job) => {
-        try {
-          const res = await fetchImpl(job.fetchUrl, {
-            headers: { Accept: "image/webp" },
-            signal:
-              typeof AbortSignal !== "undefined" && AbortSignal.timeout
-                ? AbortSignal.timeout(8000)
-                : undefined,
-          });
-          if (!res.ok) return;
-          const ct = String(res.headers.get("content-type") || "").toLowerCase();
-          if (!ct.startsWith("image/")) return;
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (!buf.length) return;
-          fs.writeFileSync(job.filePath, buf);
-          localThumbs[job.normalized] = `/catalog-img/products/${job.fileName}`;
-        } catch {}
+        const result = await fetchImageWithRetries(fetchImpl, job.fetchUrl, {
+          timeoutMs,
+          maxRetries,
+          retryDelayMs,
+        });
+        if (result.ok) {
+          fs.writeFileSync(job.filePath, result.buffer);
+          localThumbs[job.cacheKey] = job.publicPath;
+        } else if (logger && typeof logger.warn === "function") {
+          logger.warn(
+            `⚠️ [SEO IMAGE] Failed to cache photo for product ${job.productId} (${job.fetchUrl}) after ${1 + maxRetries} attempts: ${result.reason}`
+          );
+        }
       })
     );
   }
@@ -465,7 +560,7 @@ function wrapStorefrontShell(innerHtml) {
 
 function buildHomeInitialBody(products, localThumbs = null) {
   const itemsHtml = products
-    .map((p) => {
+    .map((p, idx) => {
       const id = encodeURIComponent(String(p._id));
       const name = escapeHtml(p.name || "Garment");
       const price = Number(p.price || 0).toLocaleString("en-IN");
@@ -474,16 +569,17 @@ function buildHomeInitialBody(products, localThumbs = null) {
       const desc = escapeHtml(buildFactualProductDescription(p));
       const stock = p.inStock === false ? "Out of Stock" : "In Stock";
       const rawImgUrl = resolveProductImage(p);
-      const localThumb = localThumbs?.[normalizeImageCacheKey(rawImgUrl)];
+      const localThumb = resolveCachedThumbUrl(localThumbs, rawImgUrl, 480);
       const cardImgUrl =
         localThumb ||
         (rawImgUrl.includes("/api/products/")
           ? `${rawImgUrl}${rawImgUrl.includes("?") ? "&" : "?"}w=480`
           : rawImgUrl);
       const imgUrl = escapeHtml(cardImgUrl);
+      const loadingAttr = idx < 2 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
       return (
         `<article class="product-card">` +
-        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" loading="lazy" decoding="async"/></a></div>` +
+        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" ${loadingAttr} decoding="async"/></a></div>` +
         `<div class="product-info">` +
         `<h3 class="product-title"><a href="/product/${id}">${name}</a></h3>` +
         `<div class="product-price-row"><span class="price">₹${price}</span>${mrp}</div>` +
@@ -535,11 +631,11 @@ function buildProductInitialBody(product, localThumbs = null) {
     : "M, L, XL";
   const stock = product.inStock === false ? "Out of Stock" : "In Stock";
   const rawImgUrl = resolveProductImage(product);
-  const imgUrl = escapeHtml(localThumbs?.[normalizeImageCacheKey(rawImgUrl)] || rawImgUrl);
+  const imgUrl = escapeHtml(resolveCachedThumbUrl(localThumbs, rawImgUrl, 850) || rawImgUrl);
 
   return wrapStorefrontShell(
     `<section class="visit-shop-page"><article class="visit-info-card">` +
-    `<img src="${imgUrl}" alt="${name}" width="360" style="max-width:100%;height:auto;border-radius:10px"/>` +
+    `<img src="${imgUrl}" alt="${name}" width="360" loading="eager" fetchpriority="high" decoding="async" style="max-width:100%;height:auto;border-radius:10px"/>` +
     `<h2>${name}</h2><p><strong>Price:</strong> ₹${price}${mrp} — ${stock}</p>` +
     `<p><strong>Brand:</strong> Indian Garment • <strong>Category:</strong> ${category} • <strong>Fabric:</strong> ${fabric}</p>` +
     `<p><strong>Sizes:</strong> ${sizes}</p><p>${desc}</p>` +
@@ -579,27 +675,55 @@ function buildProductJsonLd(product, canonicalUrl) {
 
 async function fetchCatalogSnapshot(
   seedPath,
-  { apiUrl = API_PRODUCTS_URL, fetchImpl = (...args) => globalThis.fetch(...args), logger = console } = {}
+  {
+    apiUrl = API_PRODUCTS_URL,
+    fetchImpl = (...args) => globalThis.fetch(...args),
+    logger = console,
+    timeoutMs = API_FETCH_TIMEOUT_MS,
+    maxRetries = 3,
+    retryDelayMs = 2000,
+  } = {}
 ) {
   let apiReason = "";
-  try {
-    const res = await fetchImpl(apiUrl, {
-      signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined,
-    });
-    if (res.ok) {
-      const liveData = await res.json();
-      const hasValidArray = Array.isArray(liveData) || (liveData && Array.isArray(liveData.products));
-      if (hasValidArray) {
-        const liveList = Array.isArray(liveData) ? liveData : liveData.products;
-        const cleanLive = filterPublicCatalog(liveList).map(toPublicCatalogProduct).filter(Boolean);
-        return { products: cleanLive, source: "api", seedTimestamp: null, seedAgeText: null };
-      }
-      apiReason = "unexpected API payload";
-    } else {
-      apiReason = `HTTP ${res.status}`;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (attempt > 0 && retryDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, retryDelayMs * attempt));
     }
-  } catch (err) {
-    apiReason = err?.message || "network error";
+    try {
+      const res = await fetchImpl(apiUrl, {
+        signal:
+          typeof AbortSignal !== "undefined" && AbortSignal.timeout
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+      });
+      if (res.ok) {
+        const liveData = await res.json();
+        const hasValidArray = Array.isArray(liveData) || (liveData && Array.isArray(liveData.products));
+        if (hasValidArray) {
+          const liveList = Array.isArray(liveData) ? liveData : liveData.products;
+          const cleanLive = filterPublicCatalog(liveList).map(toPublicCatalogProduct).filter(Boolean);
+          return { products: cleanLive, source: "api", seedTimestamp: null, seedAgeText: null };
+        }
+        apiReason = "unexpected API payload";
+        break;
+      }
+      apiReason = `HTTP ${res.status}`;
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
+        if (logger && typeof logger.warn === "function") {
+          logger.warn(`⏳ [SEO BUILD] Render API returned ${apiReason}; waking retry ${attempt + 1}/${maxRetries}...`);
+        }
+        continue;
+      }
+      break;
+    } catch (err) {
+      apiReason = err?.message || "network error";
+      if (attempt < maxRetries) {
+        if (logger && typeof logger.warn === "function") {
+          logger.warn(`⏳ [SEO BUILD] Render API unavailable (${apiReason}); retry ${attempt + 1}/${maxRetries}...`);
+        }
+        continue;
+      }
+    }
   }
 
   let seedProducts = [];

@@ -821,6 +821,7 @@ test("keeps public snapshot strict, warns with snapshot age on API offline fallb
   const warnLogs = [];
   try {
     const snapResult = await fetchCatalogSnapshot(tmpSeed, {
+      retryDelayMs: 0,
       fetchImpl: async () => {
         throw new Error("ETIMEDOUT");
       },
@@ -828,7 +829,7 @@ test("keeps public snapshot strict, warns with snapshot age on API offline fallb
     });
     expect(snapResult.source).toBe("seed");
     expect(snapResult.products).toHaveLength(1);
-    expect(warnLogs[0]).toMatch(/catalog-seed\.json snapshot from .*old\)/i);
+    expect(warnLogs.some((m) => /catalog-seed\.json snapshot from .*old\)/i.test(m))).toBe(true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -1065,10 +1066,55 @@ test("shows loading photo indicator, retries backend images on cold-start error,
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { buildSeoHtml, cacheLocalProductImages } = require("../scripts/generate-seo-pages");
+  const {
+    buildSeoHtml,
+    cacheLocalProductImages,
+    fetchCatalogSnapshot,
+  } = require("../scripts/generate-seo-pages");
 
-  // 1. Build-time thumbnail cache writes local WebP files and embeds window.__LOCAL_THUMBS__
+  // Security check: server/seedProducts.js must not contain hardcoded MongoDB credentials
+  const seedScriptText = fs.readFileSync(
+    path.resolve(__dirname, "..", "..", "server", "seedProducts.js"),
+    "utf8"
+  );
+  expect(seedScriptText).not.toMatch(/mongodb\+srv:\/\//i);
+  expect(seedScriptText).toContain("process.env.MONGO_URI");
+
+  // 1a. API retry up to 3 times on 502/503 before succeeding
+  let apiAttempts = 0;
+  const retryResult = await fetchCatalogSnapshot(
+    path.resolve(__dirname, "..", "public", "catalog-seed.json"),
+    {
+      retryDelayMs: 0,
+      logger: { warn: () => {}, log: () => {} },
+      fetchImpl: async () => {
+        apiAttempts += 1;
+        if (apiAttempts <= 3) {
+          return { ok: false, status: apiAttempts === 1 ? 502 : 503 };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              _id: "6769aaaa1111222233334444",
+              name: "Awake Kurta",
+              category: "Kurta",
+              price: 1299,
+            },
+          ],
+        };
+      },
+    }
+  );
+  expect(apiAttempts).toBe(4);
+  expect(retryResult.source).toBe("api");
+  expect(retryResult.products).toHaveLength(1);
+
+  // 1b. Build-time thumbnail cache writes card + gallery WebPs, retries photo downloads twice, and logs failing product IDs
   const tmpBuildDir = fs.mkdtempSync(path.join(os.tmpdir(), "ig-local-thumbs-"));
+  const imageWarnLogs = [];
+  const photoAttempts = new Map();
   try {
     const sampleProducts = [
       {
@@ -1077,41 +1123,137 @@ test("shows loading photo indicator, retries backend images on cold-start error,
         category: "Kurta",
         price: 1499,
         img: "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image?v=555",
+        images: [
+          "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image?v=555",
+          "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image/1?v=555",
+        ],
+      },
+      {
+        _id: "6769cccc1111222233334444",
+        name: "Broken Photo Kurta",
+        category: "Kurta",
+        price: 999,
+        img: "https://indian-garment-5dyf.onrender.com/api/products/6769cccc1111222233334444/image?v=888",
       },
     ];
     const localThumbs = await cacheLocalProductImages(sampleProducts, tmpBuildDir, {
-      fetchImpl: async () => ({
-        ok: true,
-        headers: { get: () => "image/webp" },
-        arrayBuffer: async () => Buffer.from("RIFFxxxxWEBPVP8 "),
-      }),
+      retryDelayMs: 0,
+      logger: { warn: (m) => imageWarnLogs.push(m) },
+      fetchImpl: async (url) => {
+        const count = (photoAttempts.get(url) || 0) + 1;
+        photoAttempts.set(url, count);
+        if (url.includes("6769cccc1111222233334444")) {
+          return { ok: false, status: 503 };
+        }
+        // Fail first attempt on gallery URL, succeed on retry
+        if (url.includes("6769aaaa1111222233334444") && !url.includes("w=480") && count === 1) {
+          return { ok: false, status: 502 };
+        }
+        return {
+          ok: true,
+          headers: { get: () => "image/webp" },
+          arrayBuffer: async () => Buffer.from("RIFFxxxxWEBPVP8 "),
+        };
+      },
     });
-    const expectedKey =
+
+    const expectedGalleryKey =
       "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image?v=555";
-    expect(localThumbs[expectedKey]).toBe(
+    const expectedCardKey = `${expectedGalleryKey}&w=480`;
+    const expectedSecondGalleryKey =
+      "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image/1?v=555";
+    expect(localThumbs[expectedGalleryKey]).toBe(
       "/catalog-img/products/6769aaaa1111222233334444-555-0.webp"
     );
+    expect(localThumbs[expectedCardKey]).toBe(
+      "/catalog-img/products/6769aaaa1111222233334444-555-0-w480.webp"
+    );
+    expect(localThumbs[expectedSecondGalleryKey]).toBe(
+      "/catalog-img/products/6769aaaa1111222233334444-555-1.webp"
+    );
+    // Failed product downloads were retried twice (3 total attempts each) and logged with product ID
     expect(
-      fs.existsSync(
-        path.join(tmpBuildDir, "catalog-img", "products", "6769aaaa1111222233334444-555-0.webp")
+      photoAttempts.get(
+        "https://indian-garment-5dyf.onrender.com/api/products/6769cccc1111222233334444/image?v=888"
       )
-    ).toBe(true);
+    ).toBe(3);
+    expect(imageWarnLogs.some((m) => m.includes("6769cccc1111222233334444"))).toBe(true);
 
     const baseHtml = fs.readFileSync(path.resolve(__dirname, "..", "public", "index.html"), "utf8");
     const htmlWithThumbs = buildSeoHtml(baseHtml, {
       title: "Test | Indian Fashion",
       description: "Test description",
       canonicalUrl: "https://indiangarment.vercel.app/",
-      catalogSnapshot: sampleProducts,
+      catalogSnapshot: [sampleProducts[0]],
       localThumbs,
     });
     expect(htmlWithThumbs).toContain("window.__LOCAL_THUMBS__=");
-    expect(htmlWithThumbs).toContain("/catalog-img/products/6769aaaa1111222233334444-555-0.webp");
+    expect(htmlWithThumbs).toContain("/catalog-img/products/6769aaaa1111222233334444-555-0-w480.webp");
   } finally {
     fs.rmSync(tmpBuildDir, { recursive: true, force: true });
   }
 
-  // 2. Runtime SmartProductImg shows loading state and auto-retries Render API images on cold-start errors
+  // 2. Card photos match cached local thumbs even from legacy unversioned cache, first two are eager, third is lazy
+  window.history.pushState({}, "", "/");
+  window.__LOCAL_THUMBS__ = {
+    "https://indian-garment-5dyf.onrender.com/api/products/676911110000000000000001/image?v=101&w=480":
+      "/catalog-img/products/676911110000000000000001-101-0-w480.webp",
+    "https://indian-garment-5dyf.onrender.com/api/products/676911110000000000000002/image?v=102&w=480":
+      "/catalog-img/products/676911110000000000000002-102-0-w480.webp",
+    "https://indian-garment-5dyf.onrender.com/api/products/676911110000000000000003/image?v=103&w=480":
+      "/catalog-img/products/676911110000000000000003-103-0-w480.webp",
+  };
+  const legacyCachedList = [
+    {
+      _id: "676911110000000000000001",
+      name: "Card One Kurta",
+      category: "Kurta",
+      price: 999,
+      inStock: true,
+      size: ["M"],
+      img: "https://indian-garment-5dyf.onrender.com/api/products/676911110000000000000001/image",
+    },
+    {
+      _id: "676911110000000000000002",
+      name: "Card Two Kurta",
+      category: "Kurta",
+      price: 1099,
+      inStock: true,
+      size: ["L"],
+      img: "https://indian-garment-5dyf.onrender.com/api/products/676911110000000000000002/image?v=102",
+    },
+    {
+      _id: "676911110000000000000003",
+      name: "Card Three Kurta",
+      category: "Kurta",
+      price: 1199,
+      inStock: true,
+      size: ["XL"],
+      img: "https://indian-garment-5dyf.onrender.com/api/products/676911110000000000000003/image?v=103",
+    },
+  ];
+  localStorage.setItem("ig_products_cache_v2", JSON.stringify(legacyCachedList));
+  const thumbSpy = jest.spyOn(authApi, "get").mockResolvedValue({ data: legacyCachedList });
+
+  try {
+    const { unmount } = render(<App />);
+    const img1 = await screen.findByAltText("Card One Kurta — Kurta");
+    const img2 = screen.getByAltText("Card Two Kurta — Kurta");
+    const img3 = screen.getByAltText("Card Three Kurta — Kurta");
+    expect(img1).toHaveAttribute("src", "/catalog-img/products/676911110000000000000001-101-0-w480.webp");
+    expect(img1).toHaveAttribute("loading", "eager");
+    expect(img2).toHaveAttribute("src", "/catalog-img/products/676911110000000000000002-102-0-w480.webp");
+    expect(img2).toHaveAttribute("loading", "eager");
+    expect(img3).toHaveAttribute("src", "/catalog-img/products/676911110000000000000003-103-0-w480.webp");
+    expect(img3).toHaveAttribute("loading", "lazy");
+    unmount();
+  } finally {
+    thumbSpy.mockRestore();
+    delete window.__LOCAL_THUMBS__;
+    localStorage.removeItem("ig_products_cache_v2");
+  }
+
+  // 3. Runtime SmartProductImg shows loading state and auto-retries Render API images on cold-start errors
   window.history.pushState({}, "", "/");
   const coldStartProduct = {
     _id: "6769bbbb1111222233334444",
