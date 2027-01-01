@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Allow: /catalog-img/
+Allow: /product/
 
 Sitemap: https://indiangarment.vercel.app/sitemap.xml

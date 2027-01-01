@@ -869,11 +869,26 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
     let canonicalHref = `${PUBLIC_STORE_URL}/`;
     let nextTitle = baseCanonicalTitle;
     let nextDescription = baseDesc;
+    let nextOgType = "website";
+    let nextOgImage = `${PUBLIC_STORE_URL}/brand-logo.png`;
 
     if (selectedProduct && (selectedProduct._id || selectedProduct.id)) {
       const pid = encodeURIComponent(String(selectedProduct._id || selectedProduct.id));
       canonicalHref = `${PUBLIC_STORE_URL}/product/${pid}`;
       nextTitle = buildBoundedProductTitle(selectedProduct.name);
+      nextOgType = "product";
+      const modalPhotos = getProductImages(selectedProduct);
+      const rawPrimary = modalPhotos[0] || "";
+      const cachedPrimary = resolveLocalThumb(rawPrimary, 850);
+      if (cachedPrimary) {
+        nextOgImage = cachedPrimary.startsWith("http")
+          ? cachedPrimary
+          : `${PUBLIC_STORE_URL}${cachedPrimary.startsWith("/") ? "" : "/"}${cachedPrimary}`;
+      } else if (/^https:\/\//i.test(rawPrimary)) {
+        nextOgImage = rawPrimary;
+      } else if (rawPrimary.startsWith("/")) {
+        nextOgImage = `${PUBLIC_STORE_URL}${rawPrimary}`;
+      }
       const fabricPart = selectedProduct.fabric ? ` (${selectedProduct.fabric})` : "";
       const priceVal = Number(selectedProduct.price || 0).toLocaleString("en-IN");
       const descPart = String(selectedProduct.description || "").trim();
@@ -921,10 +936,21 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
       el.setAttribute("content", content);
     };
     upsertMeta("name", "description", nextDescription);
+    upsertMeta("property", "og:type", nextOgType);
     upsertMeta("property", "og:site_name", "Indian Fashion");
     upsertMeta("property", "og:title", nextTitle);
     upsertMeta("property", "og:description", nextDescription);
     upsertMeta("property", "og:url", canonicalHref);
+    upsertMeta("property", "og:image", nextOgImage);
+    upsertMeta("property", "og:image:secure_url", nextOgImage);
+    if (nextOgImage.toLowerCase().includes(".webp") || nextOgImage.includes("/api/products/")) {
+      upsertMeta("property", "og:image:type", "image/webp");
+    } else {
+      document.querySelector('meta[property="og:image:type"]')?.remove();
+    }
+    upsertMeta("name", "twitter:title", nextTitle);
+    upsertMeta("name", "twitter:description", nextDescription);
+    upsertMeta("name", "twitter:image", nextOgImage);
 
     let canonicalLink = document.querySelector('link[rel="canonical"]');
     if (!canonicalLink) {
@@ -2029,7 +2055,7 @@ function Dashboard({ user = {}, onLogout, onLogin, isAdmin = false, onReturnToAd
                               <SmartProductImg
                                 src={toResponsiveProductThumb(relImgs[0], 480)}
                                 remoteSrc={toResponsiveProductThumb(relImgs[0], 480, { skipLocal: true })}
-                                alt={rel.name}
+                                alt={`${rel.name}${rel.fabric ? ` (${rel.fabric})` : ""} by Indian Garment`}
                                 loading="lazy"
                                 showLoadingText={false}
                               />

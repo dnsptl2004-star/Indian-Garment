@@ -649,6 +649,8 @@ test("configures Google indexing files, single main domain canonicals, title, an
   const robotsTxt = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
   expect(robotsTxt).toContain("User-agent: *");
   expect(robotsTxt).toContain("Allow: /");
+  expect(robotsTxt).toContain("Allow: /catalog-img/");
+  expect(robotsTxt).toContain("Allow: /product/");
   expect(robotsTxt).not.toMatch(/Disallow:\s*\//i);
   expect(robotsTxt).toContain("Sitemap: https://indiangarment.vercel.app/sitemap.xml");
 
@@ -722,11 +724,15 @@ test("generates sitemap.xml with /product/<id> URLs and pre-rendered HTML with u
     title: `${sample.name} | Indian Fashion Vadnagar`,
     description: buildProductMetaDescription(sample),
     canonicalUrl: `https://indiangarment.vercel.app/product/${sample._id}`,
+    ogType: "product",
     ogImage: `https://indian-garment-5dyf.onrender.com/api/products/${sample._id}/image`,
     initialBodyHtml: `<main><h1>${sample.name}</h1><p>₹${sample.price}</p></main>`,
   });
   expect(productHtml).toContain('<meta name="robots" content="max-image-preview:large" />');
+  expect(productHtml).toContain('<meta property="og:type" content="product" />');
   expect(productHtml).toContain(`<meta property="og:image" content="https://indian-garment-5dyf.onrender.com/api/products/${sample._id}/image" />`);
+  expect(productHtml).toContain(`<meta property="og:image:secure_url" content="https://indian-garment-5dyf.onrender.com/api/products/${sample._id}/image" />`);
+  expect(productHtml).toContain('<meta property="og:image:type" content="image/webp" />');
   expect(productHtml).toContain("<title>Shirt &amp; Pant cloth material | Indian Fashion Vadnagar</title>");
   expect(productHtml).toContain('<meta property="og:title" content="Shirt &amp; Pant cloth material | Indian Fashion Vadnagar" />');
   expect(productHtml).toContain(
@@ -1163,13 +1169,13 @@ test("shows loading photo indicator, retries backend images on cold-start error,
     const expectedSecondGalleryKey =
       "https://indian-garment-5dyf.onrender.com/api/products/6769aaaa1111222233334444/image/1?v=555";
     expect(localThumbs[expectedGalleryKey]).toBe(
-      "/catalog-img/products/6769aaaa1111222233334444-555-0.webp"
+      "/catalog-img/products/classic-silk-kurta-6769aaaa1111222233334444-555-0.webp"
     );
     expect(localThumbs[expectedCardKey]).toBe(
-      "/catalog-img/products/6769aaaa1111222233334444-555-0-w480.webp"
+      "/catalog-img/products/classic-silk-kurta-6769aaaa1111222233334444-555-0-w480.webp"
     );
     expect(localThumbs[expectedSecondGalleryKey]).toBe(
-      "/catalog-img/products/6769aaaa1111222233334444-555-1.webp"
+      "/catalog-img/products/classic-silk-kurta-6769aaaa1111222233334444-555-1.webp"
     );
     // Failed product downloads were retried twice (3 total attempts each) and logged with product ID
     expect(
@@ -1188,7 +1194,9 @@ test("shows loading photo indicator, retries backend images on cold-start error,
       localThumbs,
     });
     expect(htmlWithThumbs).toContain("window.__LOCAL_THUMBS__=");
-    expect(htmlWithThumbs).toContain("/catalog-img/products/6769aaaa1111222233334444-555-0-w480.webp");
+    expect(htmlWithThumbs).toContain(
+      "/catalog-img/products/classic-silk-kurta-6769aaaa1111222233334444-555-0-w480.webp"
+    );
   } finally {
     fs.rmSync(tmpBuildDir, { recursive: true, force: true });
   }

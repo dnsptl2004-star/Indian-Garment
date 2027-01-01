@@ -1804,7 +1804,7 @@ app.delete("/api/admin/visit-requests/:id", protect, adminOnly, async (req, res)
 });
 
 app.get("/robots.txt", (req, res) => {
-  res.type("text/plain; charset=utf-8").send("User-agent: *\nAllow: /\n");
+  res.type("text/plain; charset=utf-8").send("User-agent: *\nAllow: /\nAllow: /api/products/\n");
 });
 
 // ✅ 404 catch-all

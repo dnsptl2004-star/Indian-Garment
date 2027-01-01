@@ -243,11 +243,12 @@ async function cacheLocalProductImages(
         versionTag = (u.searchParams.get("v") || "1").replace(/[^a-zA-Z0-9_-]/g, "");
       } catch {}
       const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
+      const slug = slugifyImageName(product?.name || "garment");
 
       // 1. Gallery / product-page image (full 850px quality, keyed by normalized URL with ?v=)
       if (!seenKeys.has(normalized)) {
         seenKeys.add(normalized);
-        const galleryFile = `${safeId}-${versionTag}-${idx}.webp`;
+        const galleryFile = `${slug}-${safeId}-${versionTag}-${idx}.webp`;
         jobs.push({
           productId: id,
           cacheKey: normalized,
@@ -261,7 +262,7 @@ async function cacheLocalProductImages(
       const w480Key = buildResponsiveCacheKey(normalized, 480);
       if (!seenKeys.has(w480Key)) {
         seenKeys.add(w480Key);
-        const thumbFile = `${safeId}-${versionTag}-${idx}-w480.webp`;
+        const thumbFile = `${slug}-${safeId}-${versionTag}-${idx}-w480.webp`;
         jobs.push({
           productId: id,
           cacheKey: w480Key,
@@ -340,6 +341,47 @@ function buildProductTitle(product) {
   return `${cleanName.slice(0, 39).trimEnd()}... | Indian Fashion`;
 }
 
+function slugifyImageName(value = "") {
+  const clean = String(value || "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  return clean || "garment";
+}
+
+function isWebpImageUrl(url = "") {
+  const lower = String(url || "").toLowerCase();
+  return lower.includes(".webp") || lower.includes("/api/products/");
+}
+
+function resolveAbsoluteSeoImages(product, localThumbs = null, baseUrl = BASE_URL) {
+  const cleanBase = String(baseUrl || BASE_URL).replace(/\/+$/, "");
+  const rawList = resolveProductImages(product);
+  const out = [];
+  for (const rawUrl of rawList) {
+    const cached = resolveCachedThumbUrl(localThumbs, rawUrl, 850);
+    const resolved = cached
+      ? cached.startsWith("http")
+        ? cached
+        : `${cleanBase}${cached.startsWith("/") ? "" : "/"}${cached}`
+      : rawUrl;
+    if (resolved && /^https:\/\//i.test(resolved) && !out.includes(resolved)) {
+      out.push(resolved);
+    }
+  }
+  return out;
+}
+
+function buildProductAltText(product) {
+  const name = String(product?.name || "Garment").trim();
+  const fabric = String(product?.fabric || "").trim();
+  const category = String(product?.category || "Menswear").trim();
+  return `${name}${fabric ? ` (${fabric})` : ""} - ${category} by Indian Garment`;
+}
+
 function buildProductMetaDescription(product) {
   const name = String(product?.name || "Garment").trim();
   const fabric = String(product?.fabric || "").trim();
@@ -381,7 +423,7 @@ function resolveProductImages(product) {
   return list;
 }
 
-function buildSitemapXml(products, baseUrl = BASE_URL) {
+function buildSitemapXml(products, baseUrl = BASE_URL, localThumbs = null) {
   const cleanBase = String(baseUrl || BASE_URL).replace(/\/+$/, "");
   const entries = [
     { loc: `${cleanBase}/`, changefreq: "daily", priority: "1.0" },
@@ -392,7 +434,7 @@ function buildSitemapXml(products, baseUrl = BASE_URL) {
       loc: `${cleanBase}/product/${encodeURIComponent(String(p._id))}`,
       changefreq: "weekly",
       priority: "0.9",
-      images: resolveProductImages(p),
+      images: resolveAbsoluteSeoImages(p, localThumbs, cleanBase),
     })),
   ];
 
@@ -473,6 +515,7 @@ function buildSeoHtml(
     description,
     canonicalUrl,
     ogImage,
+    ogType = "website",
     extraHeadHtml = "",
     initialBodyHtml = "",
     catalogSnapshot = null,
@@ -484,7 +527,9 @@ function buildSeoHtml(
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
   const safeCanonical = escapeHtml(canonicalUrl);
-  const safeImage = escapeHtml(ogImage || `${BASE_URL}/brand-logo.png`);
+  const resolvedOgImage = ogImage || `${BASE_URL}/brand-logo.png`;
+  const safeImage = escapeHtml(resolvedOgImage);
+  const safeOgType = escapeHtml(ogType);
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
   html = html.replace(
@@ -494,6 +539,10 @@ function buildSeoHtml(
   html = html.replace(
     /<link\b[^>]*\brel=(["'])canonical\1[^>]*>/i,
     `<link rel="canonical" href="${safeCanonical}" />`
+  );
+  html = html.replace(
+    /<meta\b[^>]*\bproperty=(["'])og:type\1[^>]*>/i,
+    `<meta property="og:type" content="${safeOgType}" />`
   );
   html = html.replace(
     /<meta\b[^>]*\bproperty=(["'])og:url\1[^>]*>/i,
@@ -507,10 +556,24 @@ function buildSeoHtml(
     /<meta\b[^>]*\bproperty=(["'])og:description\1[^>]*>/i,
     `<meta property="og:description" content="${safeDesc}" />`
   );
+  const imageTypeTag = isWebpImageUrl(resolvedOgImage)
+    ? `\n  <meta property="og:image:type" content="image/webp" />`
+    : "";
   html = html.replace(
     /<meta\b[^>]*\bproperty=(["'])og:image\1[^>]*>/i,
     `<meta property="og:image" content="${safeImage}" />`
   );
+  if (/<meta\b[^>]*\bproperty=(["'])og:image:secure_url\1[^>]*>/i.test(html)) {
+    html = html.replace(
+      /<meta\b[^>]*\bproperty=(["'])og:image:secure_url\1[^>]*>/i,
+      `<meta property="og:image:secure_url" content="${safeImage}" />${imageTypeTag}`
+    );
+  } else {
+    html = html.replace(
+      /<meta\b[^>]*\bproperty=(["'])og:image\1[^>]*>/i,
+      `<meta property="og:image" content="${safeImage}" />\n  <meta property="og:image:secure_url" content="${safeImage}" />${imageTypeTag}`
+    );
+  }
   html = html.replace(
     /<meta\b[^>]*\bname=(["'])twitter:title\1[^>]*>/i,
     `<meta name="twitter:title" content="${safeTitle}" />`
@@ -576,10 +639,11 @@ function buildHomeInitialBody(products, localThumbs = null) {
           ? `${rawImgUrl}${rawImgUrl.includes("?") ? "&" : "?"}w=480`
           : rawImgUrl);
       const imgUrl = escapeHtml(cardImgUrl);
+      const imgAlt = escapeHtml(buildProductAltText(p));
       const loadingAttr = idx < 2 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
       return (
         `<article class="product-card">` +
-        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${name}" ${loadingAttr} decoding="async"/></a></div>` +
+        `<div class="product-image-container"><a href="/product/${id}"><img src="${imgUrl}" alt="${imgAlt}" ${loadingAttr} decoding="async"/></a></div>` +
         `<div class="product-info">` +
         `<h3 class="product-title"><a href="/product/${id}">${name}</a></h3>` +
         `<div class="product-price-row"><span class="price">₹${price}</span>${mrp}</div>` +
@@ -630,12 +694,13 @@ function buildProductInitialBody(product, localThumbs = null) {
     ? escapeHtml(product.size.join(", "))
     : "M, L, XL";
   const stock = product.inStock === false ? "Out of Stock" : "In Stock";
-  const rawImgUrl = resolveProductImage(product);
-  const imgUrl = escapeHtml(resolveCachedThumbUrl(localThumbs, rawImgUrl, 850) || rawImgUrl);
+  const seoImages = resolveAbsoluteSeoImages(product, localThumbs, BASE_URL);
+  const imgUrl = escapeHtml(seoImages[0] || resolveProductImage(product));
+  const imgAlt = escapeHtml(buildProductAltText(product));
 
   return wrapStorefrontShell(
     `<section class="visit-shop-page"><article class="visit-info-card">` +
-    `<img src="${imgUrl}" alt="${name}" width="360" loading="eager" fetchpriority="high" decoding="async" style="max-width:100%;height:auto;border-radius:10px"/>` +
+    `<img src="${imgUrl}" alt="${imgAlt}" width="360" loading="eager" fetchpriority="high" decoding="async" style="max-width:100%;height:auto;border-radius:10px"/>` +
     `<h2>${name}</h2><p><strong>Price:</strong> ₹${price}${mrp} — ${stock}</p>` +
     `<p><strong>Brand:</strong> Indian Garment • <strong>Category:</strong> ${category} • <strong>Fabric:</strong> ${fabric}</p>` +
     `<p><strong>Sizes:</strong> ${sizes}</p><p>${desc}</p>` +
@@ -644,16 +709,17 @@ function buildProductInitialBody(product, localThumbs = null) {
   );
 }
 
-function buildProductJsonLd(product, canonicalUrl) {
+function buildProductJsonLd(product, canonicalUrl, localThumbs = null) {
   const schema = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: String(product.name || "Garment"),
+    url: canonicalUrl,
     description: buildFactualProductDescription(product),
     sku: String(product.sku || product._id || ""),
     category: String(product.category || "Menswear"),
     ...(product.fabric ? { material: String(product.fabric) } : {}),
-    image: resolveProductImages(product),
+    image: resolveAbsoluteSeoImages(product, localThumbs, BASE_URL),
     brand: {
       "@type": "Brand",
       name: String(product.brand || "Indian Garment"),
@@ -760,8 +826,12 @@ async function runBuildSeo({
   const localThumbs = source === "api" ? await cacheLocalProductImages(products, buildDir) : {};
   const cachedThumbCount = Object.keys(localThumbs).length;
 
-  // 1. Write sitemap.xml with all public pages and /product/<id> URLs
-  fs.writeFileSync(path.join(buildDir, "sitemap.xml"), buildSitemapXml(products), "utf8");
+  // 1. Write sitemap.xml with all public pages, /product/<id> URLs, and product images
+  fs.writeFileSync(
+    path.join(buildDir, "sitemap.xml"),
+    buildSitemapXml(products, BASE_URL, localThumbs),
+    "utf8"
+  );
 
   // 2. Write Home (build/index.html) with embedded initial product names, prices & descriptions
   const homeTitle = "Indian Fashion | Men's Clothing Shop in Vadnagar";
@@ -852,14 +922,16 @@ async function runBuildSeo({
   for (const product of products) {
     const pid = String(product._id);
     const canonicalUrl = `${BASE_URL}/product/${encodeURIComponent(pid)}`;
+    const seoImages = resolveAbsoluteSeoImages(product, localThumbs, BASE_URL);
     const productHtml = buildSeoHtml(baseHtml, {
       title: buildProductTitle(product),
       description: buildProductMetaDescription(product),
       canonicalUrl,
-      ogImage: resolveProductImage(product),
+      ogType: "product",
+      ogImage: seoImages[0] || resolveProductImage(product),
       catalogSnapshot: products,
       localThumbs,
-      extraHeadHtml: buildProductJsonLd(product, canonicalUrl),
+      extraHeadHtml: buildProductJsonLd(product, canonicalUrl, localThumbs),
       initialBodyHtml: buildProductInitialBody(product, localThumbs),
     });
     fs.writeFileSync(path.join(productOutDir, `${pid}.html`), productHtml, "utf8");
